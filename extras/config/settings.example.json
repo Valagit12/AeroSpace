@@ -1,0 +1,11 @@
+{
+  "monitor_order": ["DELL U2723QE", "LG HDR 4K", "Built-in Retina Display"],
+  "aerospace": {
+    "gaps.outer.top": 8,
+    "gaps.inner.horizontal": 6,
+    "gaps.inner.vertical": 6,
+    "focus-follows-mouse.enabled": true,
+    "mode.main.binding.alt-cmd-enter": "exec-and-forget open -n -a Terminal",
+    "mode.service.binding.backspace": null
+  }
+}
