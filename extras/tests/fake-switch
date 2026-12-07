@@ -1,0 +1,16 @@
+#!/bin/bash
+# Stands in for switch.sh in tests, so they never restart a real AeroSpace.
+# Records each call in FAKE_SWITCH_LOG, and makes tests/fake-aerospace report
+# the config it switched to through FAKE_CONFIG_FILE.
+echo "$1" >> "${FAKE_SWITCH_LOG:?}"
+case "$1" in
+  on)
+    printf '%s\n' "$AEROSPACE_EXTRAS_DIR/aerospace.toml" > "${FAKE_CONFIG_FILE:?}"
+    echo "==> AeroSpace is running the extras, and will at login."
+    ;;
+  off)
+    rm -f "${FAKE_CONFIG_FILE:?}"
+    echo "==> AeroSpace is running its own config again, and will at login."
+    ;;
+  *) exit 2 ;;
+esac

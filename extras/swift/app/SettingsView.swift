@@ -23,26 +23,28 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool { mayClose() }
 
-    /// Asks what to do with unsaved changes. False keeps the window open; after
-    /// a save it closes itself once the save succeeds.
-    func mayClose() -> Bool {
-        guard model.hasChanges else { return true }
-        let alert = NSAlert()
-        alert.messageText = "Save your settings changes?"
-        alert.informativeText = "If you don\u{2019}t save, your changes are lost."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Don\u{2019}t Save")
-        alert.addButton(withTitle: "Cancel")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            model.save { [weak self] in self?.window?.close() }
-            return false
-        case .alertSecondButtonReturn:
-            model.revert()
-            return true
-        default:
-            return false
-        }
+    func mayClose() -> Bool { mayCloseWithUnsavedChanges(model, window: window) }
+}
+
+/// Asks what to do with unsaved changes before `window` closes. False keeps it
+/// open; after a save it closes itself once the save succeeds.
+func mayCloseWithUnsavedChanges(_ model: SettingsModel, window: NSWindow?) -> Bool {
+    guard model.hasChanges else { return true }
+    let alert = NSAlert()
+    alert.messageText = "Save your settings changes?"
+    alert.informativeText = "If you don\u{2019}t save, your changes are lost."
+    alert.addButton(withTitle: "Save")
+    alert.addButton(withTitle: "Don\u{2019}t Save")
+    alert.addButton(withTitle: "Cancel")
+    switch alert.runModal() {
+    case .alertFirstButtonReturn:
+        model.save { [weak window] in window?.close() }
+        return false
+    case .alertSecondButtonReturn:
+        model.revert()
+        return true
+    default:
+        return false
     }
 }
 
@@ -87,6 +89,9 @@ struct StatusBanner: View {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(message).font(.callout)
             Spacer()
+            if model.isLoaded {
+                switchButton.controlSize(.small).disabled(model.isBusy)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -103,9 +108,24 @@ struct StatusBanner: View {
         if !model.isLoaded { return "Reading settings\u{2026}" }
         if model.active { return "AeroSpace is using these settings. Saving applies them right away." }
         if model.aerospaceRunning {
-            return "AeroSpace is running a different config. Saved settings apply after you switch to the extras (switch.sh on)."
+            return "AeroSpace is running its own config. These settings apply once you switch to the extras."
         }
         return "AeroSpace isn\u{2019}t running. Saved settings apply when it starts."
+    }
+
+    /// Switching restarts AeroSpace, so unsaved changes are saved first.
+    @ViewBuilder private var switchButton: some View {
+        let save = model.hasChanges
+        if model.active {
+            Button(save ? "Save and Switch Back" : "Switch Back") { model.switchSetup(on: false) }
+                .help("Restart AeroSpace with its own config (~/.aerospace.toml or ~/.config/aerospace), now and at login")
+        } else if model.aerospaceRunning {
+            Button(save ? "Save and Switch" : "Switch to the Extras") { model.switchSetup(on: true) }
+                .help("Restart AeroSpace with these settings, now and at login. Windows stay open.")
+        } else {
+            Button(save ? "Save and Start AeroSpace" : "Start AeroSpace") { model.switchSetup(on: true) }
+                .help("Start AeroSpace with these settings, now and at login")
+        }
     }
 }
 
@@ -173,14 +193,17 @@ extension Source {
 
 struct MonitorsTab: View {
     @ObservedObject var model: SettingsModel
+    var showsIntro = true
     @State private var selection: String?
     @State private var newMonitor = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Workspaces go to the connected monitors in this order: the first gets 1, then the next 2, and so on. Drag to reorder. A monitor that isn\u{2019}t connected keeps its place for when it is.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if showsIntro {
+                Text("Workspaces go to the connected monitors in this order: the first gets 1, then the next 2, and so on. Drag to reorder. A monitor that isn\u{2019}t connected keeps its place for when it is.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             List(selection: $selection) {
                 ForEach(model.monitors, id: \.self) { monitor in
                     MonitorRow(model: model, monitor: monitor).tag(monitor)

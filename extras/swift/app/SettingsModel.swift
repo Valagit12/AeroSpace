@@ -208,6 +208,19 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    /// Restarts AeroSpace with the extras' config (on) or its own (off), then
+    /// reloads to show which one runs. Unsaved changes are saved first.
+    func switchSetup(on: Bool, then: (() -> Void)? = nil) {
+        guard !hasChanges else { return save { self.switchSetup(on: on, then: then) } }
+        status = on ? "Switching AeroSpace to the extras\u{2026}" : "Switching AeroSpace back to its own config\u{2026}"
+        runInBackground({ try WorkflowRunner.switchSetup(on: on) }) { message in
+            self.load {
+                self.status = message
+                then?()
+            }
+        }
+    }
+
     func revert() {
         monitorOrder = savedOrder
         overrides = savedOverrides

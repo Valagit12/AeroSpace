@@ -16,6 +16,8 @@ existing setup keeps working and you can switch between the two.
   and C gets 3, 6, 9…. Unplug one and the sets shrink to two wide on their own.
   <kbd>⌥⌘⌃</kbd> + <kbd>1</kbd>…<kbd>9</kbd> shows the whole set holding that
   workspace on every monitor at once.
+- **A setup window** that walks a new machine through the choices that matter:
+  monitor order, gaps and layout, the shortcuts worth knowing, and switching over.
 - **A Settings window** for everything that can differ per machine: monitor
   order, gaps and layout, every key binding, and any other AeroSpace option.
 - **Workspace profiles.** Save the windows on some workspaces as a named profile
@@ -38,11 +40,23 @@ that comes with macOS is fine).
 git clone <this repo>
 cd AeroSpace/extras
 ./install.sh
-~/.config/aerospace-extras/switch.sh on
 ```
 
-Installing changes nothing about how AeroSpace runs now; `switch.sh on` is what
-switches it over. To update a machine later, run `git pull && ./install.sh`.
+The first install ends by opening the setup window:
+
+| Step | What it covers |
+| ---- | -------------- |
+| Welcome | Checks AeroSpace is installed and which config it runs |
+| Monitors | The order monitors take workspaces in, with a picture of who gets which |
+| Preferences | Gaps (with a preview), the default layout, focus-follows-mouse, keyboard layout |
+| Shortcuts | The ones worth knowing, read from the config so they match this machine |
+| Profiles | What workspace profiles are, and the permission macOS asks for |
+| Start | Saves the choices and, if you like, switches AeroSpace to the extras |
+
+Nothing is saved until the last step, and AeroSpace keeps running its own
+config unless you switch there. Reopen setup any time from the app menu
+(**Set Up AeroSpace Extras…**). To update a machine later, run
+`git pull && ./install.sh`.
 
 `install.sh` runs these steps; name any of them to run only those, e.g.
 `./install.sh config`:
@@ -60,8 +74,9 @@ It never deletes anything it did not make: a file in its way is moved to
 
 ## Switching between the extras and your own config
 
-Only one AeroSpace runs at a time. `switch.sh` decides which config it runs,
-now and at every login, and restarts it to switch (windows stay open):
+Only one AeroSpace runs at a time. Which config it runs, now and at every
+login, is switched from the last step of setup, from the button at the top of
+Settings, or from a terminal. Switching restarts AeroSpace; windows stay open.
 
 ```sh
 ~/.config/aerospace-extras/switch.sh on       # the extras
@@ -183,14 +198,17 @@ and a throwaway extras folder. They cover:
 - `workflow.py`'s config rendering and `settings` commands, under both
   Homebrew's Python and the one that comes with macOS;
 - that every Swift tool and the app build for macOS 13;
-- what each Settings control does to the settings
-  ([`tests/SettingsModelTests.swift`](tests/SettingsModelTests.swift));
+- what each Settings control does to the settings, and the setup window's
+  shortcut list and gaps ([`tests/ModelTests.swift`](tests/ModelTests.swift));
 - the Settings window end to end: open, edit, save, and a refused save
-  ([`tests/SettingsWindowTest.swift`](tests/SettingsWindowTest.swift)).
+  ([`tests/SettingsWindowTest.swift`](tests/SettingsWindowTest.swift));
+- the setup window end to end: every step, finishing by switching over, then
+  switching back from Settings, against a stand-in for `switch.sh`
+  ([`tests/SetupWindowTest.swift`](tests/SetupWindowTest.swift)).
 
-The last one also saves a picture of every tab and editor along the way, and
-prints the folder they are in, so a change to the window can be looked over
-without clicking through it.
+The window tests also save a picture of every tab, step and editor along the
+way, and print the folder they are in, so a change to either window can be
+looked over without clicking through it.
 
 ## Where things go
 
@@ -213,7 +231,7 @@ without clicking through it.
 | [`scripts/workflow.py`](scripts/workflow.py) | Saves and restores profiles; renders `aerospace.toml` (`monitor-layout`); reads and writes settings (`settings`) |
 | [`scripts/ws-group.sh`](scripts/ws-group.sh) | Shows a whole workspace set, one per monitor |
 | [`scripts/switch.sh`](scripts/switch.sh) | Switches AeroSpace between the extras and its own config |
-| [`swift/app/`](swift/app) | **AeroSpace Extras**: the profile manager and the Settings window |
+| [`swift/app/`](swift/app) | **AeroSpace Extras**: the profile manager, the setup window and the Settings window |
 | [`swift/tools/MonitorWatch.swift`](swift/tools/MonitorWatch.swift) | Re-renders the config when monitors, the template or settings change |
 | [`swift/tools/FfmGuard.swift`](swift/tools/FfmGuard.swift) | Pauses focus-follows-mouse during permission dialogs |
 | [`swift/tools/Shortcuts.swift`](swift/tools/Shortcuts.swift) | The <kbd>⌥⌘?</kbd> shortcut popup |

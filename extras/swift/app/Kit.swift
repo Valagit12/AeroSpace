@@ -15,7 +15,7 @@ let workflowPath = kitDir + "/workflow.py"
 let urlScheme = "aerospace-extras"
 let defaultPath = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-/// Runs workflow.py, which does all the real work for the app.
+/// Runs workflow.py, which does all the real work for the app, and switch.sh.
 enum WorkflowRunner {
     static func pythonPath() -> String {
         for path in ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"] {
@@ -26,12 +26,24 @@ enum WorkflowRunner {
 
     /// workflow.py's output; throws with its error message if it fails.
     static func run(_ args: [String], input: Data? = nil) throws -> String {
+        let python = pythonPath()
+        return try execute(python, (python == "/usr/bin/env" ? ["python3", workflowPath] : [workflowPath]) + args, input: input)
+    }
+
+    /// Runs switch.sh on or off: restarts AeroSpace with the extras' config or
+    /// its own. Returns what it reports.
+    static func switchSetup(on: Bool) throws -> String {
+        let output = try execute("/bin/bash", [kitDir + "/switch.sh", on ? "on" : "off"], input: nil)
+        let lines = output.split(separator: "\n").map { $0.replacingOccurrences(of: "==> ", with: "") }
+        return lines.last ?? ""
+    }
+
+    private static func execute(_ executable: String, _ arguments: [String], input: Data?) throws -> String {
         let task = Process()
         let output = Pipe()
         let error = Pipe()
-        let python = pythonPath()
-        task.executableURL = URL(fileURLWithPath: python)
-        task.arguments = (python == "/usr/bin/env" ? ["python3", workflowPath] : [workflowPath]) + args
+        task.executableURL = URL(fileURLWithPath: executable)
+        task.arguments = arguments
         // An app opened from the Finder gets a bare PATH; put Homebrew's on it.
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = defaultPath + (environment["PATH"].map { ":" + $0 } ?? "")
@@ -49,8 +61,8 @@ enum WorkflowRunner {
         let stderr = String(data: error.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         task.waitUntilExit()
         if task.terminationStatus != 0 {
-            let message = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: "workflow.py: ", with: "")
+            var message = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            for prefix in ["workflow.py: ", "switch.sh: "] { message = message.replacingOccurrences(of: prefix, with: "") }
             throw NSError(domain: "AeroSpace Extras", code: Int(task.terminationStatus), userInfo: [
                 NSLocalizedDescriptionKey: message.isEmpty ? stdout : message
             ])

@@ -15,8 +15,9 @@
 #           with the extras; they only run once you switch to the extras
 #
 # Everything goes in its own places, apart from AeroSpace's usual config, so an
-# existing setup keeps working. Installing does not switch AeroSpace over; run
-# ~/.config/aerospace-extras/switch.sh on to try the extras, and off to go back.
+# existing setup keeps working. Installing does not switch AeroSpace over: the
+# first full install opens the setup window, which asks at the end. From a
+# terminal, ~/.config/aerospace-extras/switch.sh on switches, and off goes back.
 set -euo pipefail
 
 extras_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -217,15 +218,25 @@ step_agents() {
   else
     # Off: keep all three from starting at login until switch.sh on.
     for tool in start ffm-guard monitor-watch; do launchctl disable "$domain/local.aerospace-extras.$tool"; done
-    say "installed the background tools; they start with: $kit_dir/switch.sh on"
+    say "installed the background tools; they start once you switch to the extras"
   fi
 }
 
-if [ $# -eq 0 ]; then set -- link config tools app agents; fi
+full=0
+if [ $# -eq 0 ]; then set -- link config tools app agents; full=1; fi
 for step in "$@"; do
   case "$step" in
     link | config | tools | app | agents) "step_$step" ;;
-    -h | --help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install.sh: unknown step '$step' (expected link, config, tools, app or agents)" >&2; exit 2 ;;
   esac
 done
+
+# The first time, the setup window takes it from here.
+if [ "$full" = 1 ] && [ ! -e "$kit_dir/.setup-done" ]; then
+  if open "$url_scheme://setup" >/dev/null 2>&1; then
+    say "opened the setup window"
+  else
+    say "open $app_name to finish setting up"
+  fi
+fi

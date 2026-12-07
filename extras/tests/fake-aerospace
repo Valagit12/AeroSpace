@@ -2,6 +2,7 @@
 # Stands in for the aerospace CLI in tests, so they never touch a real AeroSpace.
 #   FAKE_MONITORS     monitor names, one per line; unset acts as if AeroSpace is not running
 #   FAKE_CONFIG_PATH  the config it claims to be running (default: some other config)
+#   FAKE_CONFIG_FILE  a file holding that path instead, so tests/fake-switch can change it
 #   FAKE_LOG          file that gets a line for each reload-config
 [ -n "${FAKE_MONITORS+set}" ] || exit 1
 case "$1" in
@@ -16,7 +17,13 @@ case "$1" in
     done <<< "$FAKE_MONITORS"
     echo ']'
     ;;
-  config) echo "${FAKE_CONFIG_PATH:-/elsewhere/aerospace.toml}" ;;
+  config)
+    if [ -n "${FAKE_CONFIG_FILE:-}" ] && [ -f "$FAKE_CONFIG_FILE" ]; then
+      cat "$FAKE_CONFIG_FILE"
+    else
+      echo "${FAKE_CONFIG_PATH:-/elsewhere/aerospace.toml}"
+    fi
+    ;;
   reload-config) echo reload >> "${FAKE_LOG:-/dev/null}" ;;
   list-workspaces) echo 1 ;;
 esac

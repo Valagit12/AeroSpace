@@ -4,7 +4,7 @@
 #
 #   tests/run.sh [IMAGE_DIR]
 #
-# The Settings window test also renders each tab and editor to PNGs in
+# The window tests also render each tab, step and editor to PNGs in
 # IMAGE_DIR (default: a folder in $TMPDIR, printed at the end) to look over.
 set -euo pipefail
 
@@ -24,32 +24,49 @@ done
 
 sdk="$(/usr/bin/xcode-select -p)/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
 [ -d "$sdk" ] || sdk="$(/usr/bin/xcrun --sdk macosx --show-sdk-path)"
-# build NAME ENTRY FILE...: ENTRY is compiled as main.swift, so it may run code at the top level.
-build() {
-  local name="$1" entry="$2"
-  shift 2
-  mkdir -p "$work/$name"
-  cp "$entry" "$work/$name/main.swift"
-  /usr/bin/xcrun swiftc -sdk "$sdk" -target "$(uname -m)-apple-macosx13.0" "$work/$name/main.swift" "$@" -o "$work/$name/test"
-}
+target="$(uname -m)-apple-macosx13.0"
 app="$extras/swift/app"
+# The app's files but its entry point, for the tests to build on.
+app_files=()
+for file in "$app"/*.swift; do [ "$(basename "$file")" = main.swift ] || app_files+=("$file"); done
+
+# build NAME ENTRY: ENTRY is compiled as main.swift, so it may run code at the top level.
+build() {
+  mkdir -p "$work/$1"
+  cp "$2" "$work/$1/main.swift"
+  /usr/bin/xcrun swiftc -sdk "$sdk" -target "$target" "$work/$1/main.swift" "$tests/TestSupport.swift" "${app_files[@]}" -o "$work/$1/test"
+}
+
+# new_kit NAME: an empty extras folder with workflow.py in it, as install.sh links it.
+new_kit() {
+  mkdir -p "$work/$1"
+  ln -s "$extras/scripts/workflow.py" "$work/$1/workflow.py"
+  printf '%s\n' "$work/$1"
+}
 
 echo "== Swift builds (macOS 13+)"
 for tool in "$extras"/swift/tools/*.swift; do
-  /usr/bin/xcrun swiftc -sdk "$sdk" -target "$(uname -m)-apple-macosx13.0" "$tool" -o "$work/$(basename "$tool" .swift)"
+  /usr/bin/xcrun swiftc -sdk "$sdk" -target "$target" "$tool" -o "$work/$(basename "$tool" .swift)"
 done
-/usr/bin/xcrun swiftc -sdk "$sdk" -target "$(uname -m)-apple-macosx13.0" "$app"/*.swift -o "$work/app"
+/usr/bin/xcrun swiftc -sdk "$sdk" -target "$target" "$app"/*.swift -o "$work/app"
 echo "tools and app build"
 
-echo "== Settings model"
-build model "$tests/SettingsModelTests.swift" "$app/Kit.swift" "$app/SettingsModel.swift"
-"$work/model/test"
+echo "== Models"
+build models "$tests/ModelTests.swift"
+"$work/models/test"
+
+export AEROSPACE_BIN="$tests/fake-aerospace"
+export FAKE_MONITORS=$'Built-in Display\nDesk Monitor'
 
 echo "== Settings window"
-build window "$tests/SettingsWindowTest.swift" "$app/Kit.swift" "$app/SettingsModel.swift" "$app/SettingsView.swift"
-kit="$work/kit"
-mkdir -p "$kit"
-ln -s "$extras/scripts/workflow.py" "$kit/workflow.py"
-AEROSPACE_EXTRAS_DIR="$kit" AEROSPACE_BIN="$tests/fake-aerospace" FAKE_MONITORS=$'Built-in Display\nDesk Monitor' \
-  "$work/window/test" "$images"
-echo "Pictures of the Settings window: $images"
+build settings "$tests/SettingsWindowTest.swift"
+AEROSPACE_EXTRAS_DIR="$(new_kit kit-settings)" "$work/settings/test" "$images"
+
+echo "== Setup window"
+build setup "$tests/SetupWindowTest.swift"
+kit="$(new_kit kit-setup)"
+ln -s "$tests/fake-switch" "$kit/switch.sh"
+AEROSPACE_EXTRAS_DIR="$kit" FAKE_SWITCH_LOG="$work/switches" FAKE_CONFIG_FILE="$work/running-config" \
+  "$work/setup/test" "$images"
+
+echo "Pictures of the Settings and setup windows: $images"

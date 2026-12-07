@@ -72,10 +72,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var isLoading = true
     // Set before the window is built when the app was launched only to restore.
     var isHeadless = false
-    // Set before the window is built when the app was launched to show Settings.
+    // Set before the window is built when the app was launched to show Settings or setup.
     var launchedForSettings = false
+    var launchedForSetup = false
     var didBuildUI = false
     var settingsWindow: SettingsWindowController?
+    var setupWindow: SetupWindowController?
 
     // MARK: URL launches
 
@@ -99,6 +101,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if url.host == "settings" {
             // aerospace-extras://settings, e.g. from a key binding.
             if didBuildUI { openSettings() } else { launchedForSettings = true }
+            return
+        }
+        if url.host == "setup" {
+            // aerospace-extras://setup, e.g. from install.sh.
+            if didBuildUI { openSetup() } else { launchedForSetup = true }
             return
         }
         guard url.host == "restore" else { return }
@@ -149,6 +156,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         buildMenu()
         if launchedForSettings {
             openSettings()
+        } else if launchedForSetup || !Setup.isDone {
+            // The first time, setup comes first; the profile window follows it.
+            openSetup()
+        } else {
+            showMainWindow()
+        }
+    }
+
+    /// The profile manager, built the first time it is shown.
+    @objc func showMainWindow() {
+        if window != nil {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
             return
         }
         buildWindow()
@@ -163,7 +183,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        settingsWindow?.mayClose() == false ? .terminateCancel : .terminateNow
+        if settingsWindow?.mayClose() == false || setupWindow?.mayClose() == false { return .terminateCancel }
+        return .terminateNow
+    }
+
+    @objc func openSetup() {
+        if setupWindow == nil {
+            let controller = SetupWindowController()
+            controller.onClose = { [weak self] finished in
+                self?.setupWindow = nil
+                // Done goes on to the profile window; closing early just closes.
+                if finished { self?.showMainWindow() }
+            }
+            setupWindow = controller
+        }
+        setupWindow?.showWindow(nil)
+        setupWindow?.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc func openSettings() {
@@ -190,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
         submenu("AeroSpace Extras", [
             item("Settings\u{2026}", #selector(openSettings), ",", target: self),
+            item("Set Up AeroSpace Extras\u{2026}", #selector(openSetup), "", target: self),
             .separator(),
             item("Quit AeroSpace Extras", #selector(NSApplication.terminate(_:)), "q"),
         ])
@@ -206,6 +243,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         submenu("Window", [
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            .separator(),
+            item("Workspaces", #selector(showMainWindow), "0", target: self),
         ])
         NSApp.mainMenu = menu
     }

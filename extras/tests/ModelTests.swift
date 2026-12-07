@@ -1,15 +1,6 @@
-// Tests for the Settings window's model: what each control does to settings.json.
-// Built and run by tests/run.sh together with swift/app/Kit.swift and
-// swift/app/SettingsModel.swift.
+// Tests for the app's models: what each Settings control does to settings.json,
+// and the setup window's shortcuts and gaps. Built and run by tests/run.sh.
 import Foundation
-
-var failures = 0
-func check(_ condition: @autoclosure () -> Bool, _ message: String, line: Int = #line) {
-    if !condition() {
-        failures += 1
-        print("FAIL line \(line): \(message)")
-    }
-}
 
 /// A model loaded as if from `workflow.py settings show`.
 func model(settings: [String: Any] = [:], connected: [String] = ["Laptop", "Left"]) -> SettingsModel {
@@ -133,5 +124,65 @@ do {
     check(aerospace?["mode.service.binding.r"] is NSNull, "a removal is sent as null")
 }
 
-print(failures == 0 ? "SettingsModel: all checks passed" : "SettingsModel: \(failures) check(s) failed")
-exit(failures == 0 ? 0 : 1)
+// Setup: shortcuts written the way macOS menus write them.
+do {
+    check(KeyText.pretty("alt-cmd-shift-slash") == "\u{2325}\u{21E7}\u{2318}/", "modifiers in macOS order: \(KeyText.pretty("alt-cmd-shift-slash"))")
+    check(KeyText.pretty("ctrl-alt-left") == "\u{2303}\u{2325}\u{2190}", "arrows")
+    check(KeyText.pretty("cmd-h") == "\u{2318}H", "letters in capitals")
+    check(KeyText.pretty("alt-cmd-leftSquareBracket") == "\u{2325}\u{2318}[", "named keys")
+    check(KeyText.pretty("f12") == "F12", "no modifiers")
+}
+
+/// A model whose shared config binds the usual families of shortcuts.
+func bound() -> SettingsModel {
+    var shared: [String: Any] = ["gaps.inner.horizontal": 2, "gaps.inner.vertical": 2]
+    for side in ["top", "bottom", "left", "right"] { shared["gaps.outer.\(side)"] = 2 }
+    for direction in ["left", "down", "up", "right"] {
+        shared["mode.main.binding.alt-cmd-\(direction)"] = "focus --wrap-around \(direction)"
+        shared["mode.main.binding.alt-cmd-shift-\(direction)"] = "move \(direction)"
+    }
+    for n in 1...9 { shared["mode.main.binding.alt-cmd-\(n)"] = "workspace \(n)" }
+    shared["mode.main.binding.alt-cmd-shift-semicolon"] = "mode service"
+    shared["mode.service.binding.s"] = ["exec-and-forget open aerospace-extras://settings", "mode main"]
+    let model = SettingsModel()
+    try! model.apply(show: try! JSONSerialization.data(withJSONObject: ["shared": shared, "settings": [:]]))
+    return model
+}
+
+// Setup: the shortcuts worth knowing, as this Mac binds them.
+do {
+    let m = bound()
+    let setup = Setup(settings: m)
+    let titles = setup.highlights.map(\.title)
+    check(titles.count == 4, "focus, move, workspaces and service mode: \(titles)")
+    let focus = setup.highlights.first
+    check(focus?.modifiers == "\u{2325}\u{2318}" && focus?.keys == "\u{2190} \u{2193} \u{2191} \u{2192}", "focus shown once for all four arrows: \(String(describing: focus))")
+    check(setup.highlights[1].modifiers == "\u{2325}\u{21E7}\u{2318}", "move uses shift too")
+    check(setup.highlights[2].keys == "1 \u{2026} 9", "workspaces as a range")
+    check(titles.last?.contains("S for Settings") == true, "service mode says how to open Settings: \(titles.last ?? "")")
+    m.set("mode.main.binding.alt-cmd-5", .string("workspace 50"))
+    check(!setup.highlights.map(\.title).contains("Go to workspace 1 to 9"), "a broken family is left out rather than shown wrong")
+    m.setBinding(mode: "main", shortcut: "ctrl-up", commands: ["move up"], replacing: "mode.main.binding.alt-cmd-shift-up")
+    check(!setup.highlights.map(\.title).contains("Move the window in that direction"), "a family with mixed modifiers is left out")
+    m.remove("mode.service.binding.s")
+    check(setup.highlights.last?.title.contains("Settings") == false, "no Settings key, no mention of it")
+    m.remove("mode.main.binding.alt-cmd-shift-semicolon")
+    check(!setup.highlights.contains { $0.title.hasPrefix("Service mode") }, "an unbound shortcut is not shown")
+}
+
+// Setup: one number for several gaps.
+do {
+    let m = bound()
+    let setup = Setup(settings: m)
+    check(setup.gap(Setup.edgeGapKeys) == 2 && !setup.gapsDiffer(Setup.edgeGapKeys), "edges all 2")
+    setup.setGap(Setup.edgeGapKeys, 8)
+    check(Setup.edgeGapKeys.allSatisfy { m.value($0) == .integer(8) }, "sets every edge")
+    setup.setGap(Setup.edgeGapKeys, 2)
+    check(m.overrides.isEmpty, "back to the shared value drops the changes")
+    m.set("gaps.outer.top", .integer(20))
+    check(setup.gapsDiffer(Setup.edgeGapKeys), "one edge different")
+    m.set("gaps.outer.top", .array([.object(["monitor": .object(["main": .integer(30)])]), .integer(5)]))
+    check(setup.gapsDiffer(Setup.edgeGapKeys), "per-monitor gaps count as different")
+}
+
+finishTests("Models")
