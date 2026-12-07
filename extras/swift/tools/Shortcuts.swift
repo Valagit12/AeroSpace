@@ -4,7 +4,9 @@
 // shortcut again closes it.
 import Cocoa
 
-let pidPath = NSHomeDirectory() + "/.config/aerospace/.shortcuts.pid"
+// The extras' folder on this machine; AEROSPACE_EXTRAS_DIR points it elsewhere for testing.
+let kitDir = ProcessInfo.processInfo.environment["AEROSPACE_EXTRAS_DIR"] ?? NSHomeDirectory() + "/.config/aerospace-extras"
+let pidPath = kitDir + "/.shortcuts.pid"
 let defaultPath = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 // MARK: - Reading the config

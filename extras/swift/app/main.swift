@@ -1,17 +1,6 @@
 import Cocoa
 import Foundation
 
-// The link install.sh puts in ~/.config/aerospace, pointing into the repo.
-let workflowPath = NSHomeDirectory() + "/.config/aerospace/workflow.py"
-// Profile launchers hand their restore to this app over this scheme rather than
-// running workflow.py themselves. A launcher whose executable is a shell script
-// sends its Apple Events as /bin/sh, so macOS asks to let "sh" control Ghostty,
-// records the answer against a binary every script on the machine shares, and
-// asks again for the next launcher. Routed through here there is one app with
-// one identity, so each target app is approved once for all profiles.
-let urlScheme = "aeroworkspace"
-let defaultPath = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
-
 struct WorkspaceState: Decodable {
     let ok: Bool
     let profiles: [ProfileInfo]
@@ -50,41 +39,7 @@ struct ProfileInfo: Decodable {
 
 enum Mode { case create, open, remove }
 
-final class WorkflowRunner {
-    static func pythonPath() -> String {
-        for path in ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"] {
-            if FileManager.default.fileExists(atPath: path) { return path }
-        }
-        return "/usr/bin/env"
-    }
-
-    static func run(_ args: [String]) throws -> String {
-        let task = Process()
-        let output = Pipe()
-        let error = Pipe()
-        let python = pythonPath()
-        task.executableURL = URL(fileURLWithPath: python)
-        task.arguments = (python == "/usr/bin/env" ? ["python3", workflowPath] : [workflowPath]) + args
-        task.environment = [
-            "PATH": defaultPath,
-            "HOME": NSHomeDirectory(),
-            "USER": NSUserName()
-        ]
-        task.standardOutput = output
-        task.standardError = error
-        try task.run()
-        let stdout = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let stderr = String(data: error.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        task.waitUntilExit()
-        if task.terminationStatus != 0 {
-            let message = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw NSError(domain: "Workspace", code: Int(task.terminationStatus), userInfo: [
-                NSLocalizedDescriptionKey: message.isEmpty ? stdout : message
-            ])
-        }
-        return stdout
-    }
-
+extension WorkflowRunner {
     static func state() throws -> WorkspaceState {
         let data = try run(["state"]).data(using: .utf8) ?? Data()
         return try JSONDecoder().decode(WorkspaceState.self, from: data)
@@ -117,7 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var isLoading = true
     // Set before the window is built when the app was launched only to restore.
     var isHeadless = false
+    // Set before the window is built when the app was launched to show Settings.
+    var launchedForSettings = false
     var didBuildUI = false
+    var settingsWindow: SettingsWindowController?
 
     // MARK: URL launches
 
@@ -136,9 +94,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         guard
             let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
             let url = URLComponents(string: text),
-            url.scheme == urlScheme,
-            url.host == "restore"
+            url.scheme == urlScheme
         else { return }
+        if url.host == "settings" {
+            // aerospace-extras://settings, e.g. from a key binding.
+            if didBuildUI { openSettings() } else { launchedForSettings = true }
+            return
+        }
+        guard url.host == "restore" else { return }
         let name = String(url.path.dropFirst())
         guard !name.isEmpty else { return }
         if didBuildUI {
@@ -183,6 +146,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if isHeadless { return }
         didBuildUI = true
         NSApp.setActivationPolicy(.regular)
+        buildMenu()
+        if launchedForSettings {
+            openSettings()
+            return
+        }
         buildWindow()
         setMode(.create)
         NSApp.activate(ignoringOtherApps: true)
@@ -194,7 +162,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        settingsWindow?.mayClose() == false ? .terminateCancel : .terminateNow
+    }
+
+    @objc func openSettings() {
+        if settingsWindow == nil { settingsWindow = SettingsWindowController() }
+        settingsWindow?.showWindow(nil)
+        settingsWindow?.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     // MARK: Layout
+
+    func buildMenu() {
+        let menu = NSMenu()
+        func submenu(_ title: String, _ items: [NSMenuItem]) {
+            let item = NSMenuItem()
+            item.submenu = NSMenu(title: title)
+            items.forEach { item.submenu?.addItem($0) }
+            menu.addItem(item)
+        }
+        func item(_ title: String, _ action: Selector, _ key: String, target: AnyObject? = nil) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = target
+            return item
+        }
+        submenu("AeroSpace Extras", [
+            item("Settings\u{2026}", #selector(openSettings), ",", target: self),
+            .separator(),
+            item("Quit AeroSpace Extras", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        // Without an Edit menu, copy and paste do not work in text fields.
+        submenu("Edit", [
+            item("Undo", Selector(("undo:")), "z"),
+            item("Redo", Selector(("redo:")), "Z"),
+            .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        submenu("Window", [
+            item("Close", #selector(NSWindow.performClose(_:)), "w"),
+            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+        ])
+        NSApp.mainMenu = menu
+    }
 
     func buildWindow() {
         window = NSWindow(
@@ -203,7 +217,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             backing: .buffered,
             defer: false
         )
-        window.title = "Workspace"
+        window.title = "Workspaces"
+        window.isReleasedWhenClosed = false
 
         for radio in [createRadio, openRadio, removeRadio] {
             radio.target = self
@@ -242,7 +257,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         statusLabel.lineBreakMode = .byTruncatingTail
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let buttons = NSStackView(views: [spinner, statusLabel, spacer, cancel, goButton])
+        let settings = NSButton(title: "Settings\u{2026}", target: self, action: #selector(openSettings))
+        let buttons = NSStackView(views: [settings, spinner, statusLabel, spacer, cancel, goButton])
         buttons.orientation = .horizontal
 
         let root = NSStackView(views: [
@@ -496,7 +512,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
     // MARK: Actions
 
-    @objc func cancel() { NSApp.terminate(nil) }
+    // Closes this window; the app quits once Settings is closed too.
+    @objc func cancel() { window.performClose(nil) }
 
     @objc func go() {
         switch mode {
@@ -570,14 +587,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
     func showError(_ error: Error) {
         let alert = NSAlert()
-        alert.messageText = "Workspace"
+        alert.messageText = "AeroSpace Extras"
         alert.informativeText = (error as NSError).localizedDescription
         alert.alertStyle = .warning
         alert.runModal()
     }
 
     func simpleError(_ message: String) -> NSError {
-        NSError(domain: "Workspace", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+        NSError(domain: "AeroSpace Extras", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }
 

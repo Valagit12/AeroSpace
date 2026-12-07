@@ -1,0 +1,22 @@
+#!/bin/bash
+# Stands in for the aerospace CLI in tests, so they never touch a real AeroSpace.
+#   FAKE_MONITORS     monitor names, one per line; unset acts as if AeroSpace is not running
+#   FAKE_CONFIG_PATH  the config it claims to be running (default: some other config)
+#   FAKE_LOG          file that gets a line for each reload-config
+[ -n "${FAKE_MONITORS+set}" ] || exit 1
+case "$1" in
+  list-monitors)
+    i=0
+    printf '['
+    while IFS= read -r name; do
+      [ -z "$name" ] && continue
+      i=$((i + 1))
+      [ $i -gt 1 ] && printf ','
+      printf '{"monitor-id": %d, "monitor-name": "%s", "monitor-is-main": %s}' "$i" "$name" "$([ $i = 1 ] && echo true || echo false)"
+    done <<< "$FAKE_MONITORS"
+    echo ']'
+    ;;
+  config) echo "${FAKE_CONFIG_PATH:-/elsewhere/aerospace.toml}" ;;
+  reload-config) echo reload >> "${FAKE_LOG:-/dev/null}" ;;
+  list-workspaces) echo 1 ;;
+esac

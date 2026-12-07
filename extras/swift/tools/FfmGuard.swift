@@ -4,10 +4,12 @@
 import CoreGraphics
 import Foundation
 
-let configPath = NSHomeDirectory() + "/.config/aerospace/aerospace.toml"
-let markerPath = NSHomeDirectory() + "/.config/aerospace/.ffm-paused"
-let lockPath = NSHomeDirectory() + "/.config/aerospace/.ffm-guard.lock"
-let logPath = NSHomeDirectory() + "/.config/aerospace/ffm-guard.log"
+// The extras' folder on this machine; AEROSPACE_EXTRAS_DIR points it elsewhere for testing.
+let kitDir = ProcessInfo.processInfo.environment["AEROSPACE_EXTRAS_DIR"] ?? NSHomeDirectory() + "/.config/aerospace-extras"
+let configPath = kitDir + "/aerospace.toml"
+let markerPath = kitDir + "/.ffm-paused"
+let lockPath = kitDir + "/.ffm-guard.lock"
+let logPath = kitDir + "/ffm-guard.log"
 let pollSeconds: TimeInterval = 0.4
 
 // Owners of the alert windows macOS puts up for permission and security prompts.

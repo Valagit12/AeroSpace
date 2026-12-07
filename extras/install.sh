@@ -5,27 +5,34 @@
 #   ./install.sh STEP...    only the steps named
 #
 # Steps:
-#   link    link workflow.py and ws-group.sh into ~/.config/aerospace
-#   config  render ~/.config/aerospace/aerospace.toml from config/aerospace.toml
-#           and this machine's ~/.config/aerospace/settings.json
-#   tools   build ffm-guard, monitor-watch and shortcuts into ~/.config/aerospace/bin
-#   app     build ~/Applications/Workspace.app, which saves and opens workspace profiles
-#   agents  run ffm-guard and monitor-watch in the background, starting at login
+#   link    link workflow.py, ws-group.sh and switch.sh into ~/.config/aerospace-extras
+#   config  render ~/.config/aerospace-extras/aerospace.toml from config/aerospace.toml
+#           and this machine's settings
+#   tools   build ffm-guard, monitor-watch and shortcuts into ~/.config/aerospace-extras/bin
+#   app     build ~/Applications/AeroSpace Extras/AeroSpace Extras.app, for
+#           workspace profiles and Settings
+#   agents  set up the background tools and the agent that starts AeroSpace
+#           with the extras; they only run once you switch to the extras
 #
-# A file in the way that this script did not make is moved to
-# ~/.config/aerospace/backup/<date-time>/ rather than overwritten.
+# Everything goes in its own places, apart from AeroSpace's usual config, so an
+# existing setup keeps working. Installing does not switch AeroSpace over; run
+# ~/.config/aerospace-extras/switch.sh on to try the extras, and off to go back.
 set -euo pipefail
 
 extras_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-config_dir="$HOME/.config/aerospace"
-bin_dir="$config_dir/bin"
-app_dir="$HOME/Applications/Workspace.app"
+kit_dir="${AEROSPACE_EXTRAS_DIR:-$HOME/.config/aerospace-extras}"
+bin_dir="$kit_dir/bin"
+app_name="AeroSpace Extras"
+app_dir="$HOME/Applications/$app_name/$app_name.app"
+app_bundle_id="local.aerospace-extras.app"
+url_scheme="aerospace-extras"
 agents_dir="$HOME/Library/LaunchAgents"
-app_bundle_id="local.aerospace.workflow.workspace"
+domain="gui/$(id -u)"
 # Oldest macOS everything is built for.
 min_macos="13.0"
-backup_dir="$config_dir/backup/$(date +%Y%m%d-%H%M%S)"
+backup_dir="$kit_dir/backup/$(date +%Y%m%d-%H%M%S)"
 rendered_marker='# Rendered by `workflow.py monitor-layout`'
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 say() { printf '==> %s\n' "$*"; }
 
@@ -36,33 +43,32 @@ back_up() {
 }
 
 step_link() {
-  mkdir -p "$config_dir"
+  mkdir -p "$kit_dir"
   local name path
-  for name in workflow.py ws-group.sh; do
-    path="$config_dir/$name"
+  for name in workflow.py ws-group.sh switch.sh; do
+    path="$kit_dir/$name"
     # A link is from an earlier install (maybe of a copy elsewhere); a file is not ours.
     if [ -e "$path" ] && [ ! -L "$path" ]; then back_up "$path"; fi
     ln -sfn "$extras_dir/scripts/$name" "$path"
   done
-  say "linked workflow.py and ws-group.sh into $config_dir"
+  say "linked workflow.py, ws-group.sh and switch.sh into $kit_dir"
 }
 
+# Whether a file is ours to replace: rendered, or the template put in place as is.
 is_rendered() {
-  [ -f "$1" ] && [ ! -L "$1" ] && head -n 1 "$1" | grep -qF "$rendered_marker"
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  head -n 1 "$1" | grep -qF "$rendered_marker" || cmp -s "$1" "$extras_dir/config/aerospace.toml"
 }
 
 step_config() {
-  local live="$config_dir/aerospace.toml"
-  if [ ! -e "$config_dir/workflow.py" ]; then step_link; fi
+  local live="$kit_dir/aerospace.toml"
+  if [ ! -e "$kit_dir/workflow.py" ]; then step_link; fi
   if { [ -e "$live" ] || [ -L "$live" ]; } && ! is_rendered "$live"; then back_up "$live"; fi
-  if [ -e "$HOME/.aerospace.toml" ]; then
-    say "warning: ~/.aerospace.toml also exists. AeroSpace will not start with two configs; move that one away."
-  fi
-  # Rendering asks AeroSpace which monitors are plugged in. Without it running,
-  # put the template in place as-is: AeroSpace renders the real config itself
-  # when it starts (after-startup-command).
-  if /usr/bin/env aerospace list-monitors >/dev/null 2>&1; then
-    "$config_dir/workflow.py" monitor-layout --no-show
+  # Rendering asks AeroSpace which monitors are plugged in, but only reloads it
+  # if it is running this config. Without AeroSpace running, put the template in
+  # place as is: the monitors are filled in when it starts (after-startup-command).
+  if aerospace list-monitors >/dev/null 2>&1; then
+    "$kit_dir/workflow.py" monitor-layout --no-show
   elif [ ! -e "$live" ]; then
     cp "$extras_dir/config/aerospace.toml" "$live"
     say "AeroSpace is not running: installed the template; the monitors are filled in when it starts"
@@ -89,23 +95,25 @@ sdk_path() {
   fi
 }
 
-# build SOURCE OUTPUT. Builds next to OUTPUT and then moves it into place, so a
-# copy that is running keeps its own file instead of crashing mid-rebuild.
+# build OUTPUT SOURCE...: builds next to OUTPUT and then moves it into place,
+# so a copy that is running keeps its own file instead of crashing mid-rebuild.
 build() {
+  local output="$1"
+  shift
   /usr/bin/xcrun swiftc -O \
     -sdk "$(sdk_path)" \
     -target "$(uname -m)-apple-macosx$min_macos" \
-    "$extras_dir/swift/$1" \
-    -o "$2.new"
-  mv -f "$2.new" "$2"
+    "$@" \
+    -o "$output.new"
+  mv -f "$output.new" "$output"
 }
 
 step_tools() {
   require_swift
   mkdir -p "$bin_dir"
-  build FfmGuard.swift "$bin_dir/ffm-guard"
-  build MonitorWatch.swift "$bin_dir/monitor-watch"
-  build Shortcuts.swift "$bin_dir/shortcuts"
+  build "$bin_dir/ffm-guard" "$extras_dir/swift/tools/FfmGuard.swift"
+  build "$bin_dir/monitor-watch" "$extras_dir/swift/tools/MonitorWatch.swift"
+  build "$bin_dir/shortcuts" "$extras_dir/swift/tools/Shortcuts.swift"
   say "built ffm-guard, monitor-watch and shortcuts into $bin_dir"
 }
 
@@ -113,20 +121,20 @@ step_app() {
   require_swift
   local contents="$app_dir/Contents"
   mkdir -p "$contents/MacOS"
-  # Earlier versions of this app shipped a shell script here. Anything left over
-  # is unsigned, and one unsigned file in the bundle fails the whole signature.
+  # Anything left in MacOS/ from an older build is unsigned, and one unsigned
+  # file in the bundle fails the whole signature.
   rm -rf "${contents:?}/MacOS/"*
-  build WorkspaceApp.swift "$contents/MacOS/Workspace"
+  build "$contents/MacOS/$app_name" "$extras_dir"/swift/app/*.swift
 
   cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Workspace</string>
-  <key>CFBundleDisplayName</key><string>Workspace</string>
+  <key>CFBundleName</key><string>$app_name</string>
+  <key>CFBundleDisplayName</key><string>$app_name</string>
   <key>CFBundleIdentifier</key><string>$app_bundle_id</string>
-  <key>CFBundleExecutable</key><string>Workspace</string>
+  <key>CFBundleExecutable</key><string>$app_name</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>$min_macos</string>
   <key>NSHighResolutionCapable</key><true/>
@@ -134,17 +142,18 @@ step_app() {
        browser for its front tab; without this key macOS denies the Apple
        Event outright instead of offering the permission prompt. -->
   <key>NSAppleEventsUsageDescription</key>
-  <string>Workspace reads open terminal directories and browser tabs so it can reopen them later.</string>
+  <string>AeroSpace Extras reads open terminal directories and browser tabs so it can reopen them later.</string>
   <!-- Profile launchers restore through this scheme instead of running
        workflow.py themselves, so every Apple Event is sent by this one app and
        each target app only has to be approved once. Unlike a command-line
-       argument, a URL also reaches a copy of the app that is already open. -->
+       argument, a URL also reaches a copy of the app that is already open.
+       aerospace-extras://settings opens the Settings window. -->
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
       <key>CFBundleURLName</key><string>$app_bundle_id</string>
       <key>CFBundleURLSchemes</key>
-      <array><string>aeroworkspace</string></array>
+      <array><string>$url_scheme</string></array>
     </dict>
   </array>
 </dict>
@@ -155,22 +164,21 @@ PLIST
   # identifier the ad-hoc signature is not bound to the bundle id and macOS keeps
   # treating rebuilt copies as a different app for permissions.
   /usr/bin/codesign --force --sign - --identifier "$app_bundle_id" "$app_dir"
-  # Registers the app, and with it the aeroworkspace: scheme the launchers use.
+  # Registers the app, and with it the URL scheme the launchers use.
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
     -f "$app_dir" >/dev/null 2>&1 || true
   /usr/bin/mdimport "$app_dir" >/dev/null 2>&1 || true
   say "built $app_dir"
 }
 
-# agent LABEL BINARY: (re)starts BINARY now and at every login.
-agent() {
-  local label="$1" binary="$2" plist="$agents_dir/$1.plist"
-  if [ ! -x "$binary" ]; then
-    echo "install.sh: $binary is missing; run ./install.sh tools first" >&2
-    exit 1
-  fi
+# write_agent LABEL KEEP_ALIVE PROGRAM [ARG...]
+write_agent() {
+  local label="$1" keep_alive="$2"
+  shift 2
+  local arguments="" argument
+  for argument in "$@"; do arguments+="    <string>$argument</string>"$'\n'; done
   mkdir -p "$agents_dir"
-  cat > "$plist" <<PLIST
+  cat > "$agents_dir/$label.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -178,30 +186,46 @@ agent() {
   <key>Label</key><string>$label</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$binary</string>
-  </array>
+$arguments  </array>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>KeepAlive</key><$keep_alive/>
   <key>ProcessType</key><string>Background</string>
 </dict>
 </plist>
 PLIST
-  /bin/launchctl bootout "gui/$UID/$label" 2>/dev/null || true
-  /bin/launchctl bootstrap "gui/$UID" "$plist"
-  /bin/launchctl kickstart -k "gui/$UID/$label"
 }
 
 step_agents() {
-  agent local.aerospace.ffm-guard "$bin_dir/ffm-guard"
-  agent local.aerospace.monitor-watch "$bin_dir/monitor-watch"
-  say "ffm-guard and monitor-watch are running and start at login; their logs are in $config_dir"
+  local tool
+  for tool in ffm-guard monitor-watch; do
+    if [ ! -x "$bin_dir/$tool" ]; then
+      echo "install.sh: $bin_dir/$tool is missing; run ./install.sh tools first" >&2
+      exit 1
+    fi
+  done
+  write_agent local.aerospace-extras.start false \
+    /usr/bin/open -b bobko.aerospace --args --config-path "$kit_dir/aerospace.toml"
+  write_agent local.aerospace-extras.ffm-guard true "$bin_dir/ffm-guard"
+  write_agent local.aerospace-extras.monitor-watch true "$bin_dir/monitor-watch"
+  if launchctl print "$domain/local.aerospace-extras.monitor-watch" >/dev/null 2>&1; then
+    # The extras are on: restart the tools so they run the new builds.
+    for tool in ffm-guard monitor-watch; do
+      launchctl bootout "$domain/local.aerospace-extras.$tool" 2>/dev/null || true
+      launchctl bootstrap "$domain" "$agents_dir/local.aerospace-extras.$tool.plist"
+    done
+    say "restarted ffm-guard and monitor-watch"
+  else
+    # Off: keep all three from starting at login until switch.sh on.
+    for tool in start ffm-guard monitor-watch; do launchctl disable "$domain/local.aerospace-extras.$tool"; done
+    say "installed the background tools; they start with: $kit_dir/switch.sh on"
+  fi
 }
 
 if [ $# -eq 0 ]; then set -- link config tools app agents; fi
 for step in "$@"; do
   case "$step" in
     link | config | tools | app | agents) "step_$step" ;;
-    -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install.sh: unknown step '$step' (expected link, config, tools, app or agents)" >&2; exit 2 ;;
   esac
 done

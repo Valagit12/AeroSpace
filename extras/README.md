@@ -3,8 +3,11 @@
 Additions to [AeroSpace](../README.md), packaged so that one checkout of this
 repo sets up the same window management on every Mac. Anything that differs
 between machines, such as which monitors are plugged in or a gap you want
-bigger on a laptop, lives in a small settings file on that machine, outside the
-repo.
+bigger on a laptop, is a setting on that machine, outside the repo, and has a
+Settings window.
+
+The extras install next to AeroSpace's usual config rather than over it, so an
+existing setup keeps working and you can switch between the two.
 
 ## What you get
 
@@ -13,11 +16,12 @@ repo.
   and C gets 3, 6, 9…. Unplug one and the sets shrink to two wide on their own.
   <kbd>⌥⌘⌃</kbd> + <kbd>1</kbd>…<kbd>9</kbd> shows the whole set holding that
   workspace on every monitor at once.
+- **A Settings window** for everything that can differ per machine: monitor
+  order, gaps and layout, every key binding, and any other AeroSpace option.
 - **Workspace profiles.** Save the windows on some workspaces as a named profile
   and reopen it later, including Ghostty windows in their working directories
   and browser tabs (Safari, Brave, Chrome, Edge, Vivaldi). Each profile gets a
-  Spotlight launcher called `Workspace <name>`. `Workspace.app` creates, opens
-  and removes profiles.
+  Spotlight launcher called `Workspace <name>`.
 - **Shortcut cheat sheet.** <kbd>⌥⌘?</kbd> pops up every binding, read from the
   running config so it is never out of date.
 - **Focus-follows-mouse guard.** If you turn focus-follows-mouse on, `ffm-guard`
@@ -34,31 +38,60 @@ that comes with macOS is fine).
 git clone <this repo>
 cd AeroSpace/extras
 ./install.sh
+~/.config/aerospace-extras/switch.sh on
 ```
 
-Then, optionally, create this machine's settings (see below). To update a
-machine later, run `git pull && ./install.sh`.
+Installing changes nothing about how AeroSpace runs now; `switch.sh on` is what
+switches it over. To update a machine later, run `git pull && ./install.sh`.
 
 `install.sh` runs these steps; name any of them to run only those, e.g.
 `./install.sh config`:
 
 | Step     | What it does |
 | -------- | ------------ |
-| `link`   | Links `workflow.py` and `ws-group.sh` into `~/.config/aerospace` |
-| `config` | Renders `~/.config/aerospace/aerospace.toml` from the shared template and this machine's settings |
-| `tools`  | Builds `ffm-guard`, `monitor-watch` and `shortcuts` into `~/.config/aerospace/bin` |
-| `app`    | Builds `~/Applications/Workspace.app` |
-| `agents` | Starts `ffm-guard` and `monitor-watch` now and at every login |
+| `link`   | Links `workflow.py`, `ws-group.sh` and `switch.sh` into `~/.config/aerospace-extras` |
+| `config` | Renders `~/.config/aerospace-extras/aerospace.toml` from the shared template and this machine's settings |
+| `tools`  | Builds `ffm-guard`, `monitor-watch` and `shortcuts` into `~/.config/aerospace-extras/bin` |
+| `app`    | Builds `~/Applications/AeroSpace Extras/AeroSpace Extras.app`, for profiles and Settings |
+| `agents` | Sets up the background tools, and the agent that starts AeroSpace with the extras at login |
 
-It never deletes anything it did not make: an existing `workflow.py`,
-`ws-group.sh` or hand-written `aerospace.toml` is moved to
-`~/.config/aerospace/backup/<date-time>/` first.
+It never deletes anything it did not make: a file in its way is moved to
+`~/.config/aerospace-extras/backup/<date-time>/` first.
+
+## Switching between the extras and your own config
+
+Only one AeroSpace runs at a time. `switch.sh` decides which config it runs,
+now and at every login, and restarts it to switch (windows stay open):
+
+```sh
+~/.config/aerospace-extras/switch.sh on       # the extras
+~/.config/aerospace-extras/switch.sh off      # AeroSpace's own config, as before
+~/.config/aerospace-extras/switch.sh status
+```
+
+`off` leaves AeroSpace exactly as it was before the extras: its own config
+(`~/.aerospace.toml` or `~/.config/aerospace/aerospace.toml`), started at login
+by its own `start-at-login` setting, and none of the extras' background tools.
 
 ## Settings for this machine
 
-Each machine can have a `~/.config/aerospace/settings.json`. It is optional:
-without it, monitors are ordered by AeroSpace's monitor id and the shared
-config is used as is. [`config/settings.example.json`](config/settings.example.json)
+Open **AeroSpace Extras** and choose **Settings…** (<kbd>⌘,</kbd>), or press
+<kbd>s</kbd> in service mode (<kbd>⌥⌘⇧;</kbd>). Saving applies the settings
+at once if AeroSpace is running the extras, and otherwise the next time it does.
+
+| Tab | What it covers |
+| --- | -------------- |
+| Monitors | The order monitors take workspaces in, including ones that are not plugged in right now |
+| Layout | Gaps, the default layout and orientation, normalization, focus-follows-mouse and the key-mapping preset |
+| Shortcuts | Every key binding in every mode: change, add, remove, or reset one to the shared config |
+| Advanced | Every other option, as JSON, with a link to what each one does |
+
+Anything changed on this machine is marked **This Mac** and can be reset to
+the shared value. If a change would make the config invalid, Save refuses it
+and says why, and the working config stays as it was.
+
+The settings live in `~/.config/aerospace-extras/settings.json`, which can
+also be edited by hand. [`config/settings.example.json`](config/settings.example.json)
 shows every kind of setting:
 
 ```json
@@ -102,42 +135,62 @@ by the key:
 - Values are written as TOML: strings, numbers, booleans, lists and objects
   all work.
 
-Changes apply within two seconds: `monitor-watch` notices the edit,
-re-renders `aerospace.toml` and AeroSpace reloads it. Overridden lines are
-marked `# from settings.json` in the rendered file. To preview the result
-without applying it, run:
+A hand edit applies within two seconds: `monitor-watch` notices it, re-renders
+`aerospace.toml` and AeroSpace reloads it. Overridden lines are marked
+`# from settings.json` in the rendered file. If a hand edit would make the
+config invalid, nothing is written and the reason goes to
+`~/.config/aerospace-extras/monitor-watch.log`. To preview the result without
+applying it, run:
 
 ```sh
-~/.config/aerospace/workflow.py monitor-layout --dry-run
+~/.config/aerospace-extras/workflow.py monitor-layout --dry-run
 ```
-
-If a setting would make the config invalid, nothing is written and the reason
-goes to `~/.config/aerospace/monitor-watch.log`. (That check needs Python 3.11
-or later, such as Homebrew's `python3`. With the older Python that comes with
-macOS, AeroSpace reports the error itself when it reloads.)
 
 ## Changing the shared config
 
 Edit [`config/aerospace.toml`](config/aerospace.toml). It applies to every
 machine on its next `git pull`, and on this one within two seconds. Do not
-edit `~/.config/aerospace/aerospace.toml`: it is rendered from the template
-and is overwritten whenever the template, `settings.json` or the monitors
+edit `~/.config/aerospace-extras/aerospace.toml`: it is rendered from the
+template and is overwritten whenever the template, the settings or the monitors
 change.
 
-## Workspace profiles from the command line
+## Workspace profiles
 
-`Workspace.app` covers the everyday cases. `workflow.py` does the same from a
-terminal, and more:
+**AeroSpace Extras** creates, opens and removes profiles. `workflow.py` does
+the same from a terminal, and more:
 
 ```sh
-~/.config/aerospace/workflow.py save NAME --visible   # save what is on screen now
-~/.config/aerospace/workflow.py restore NAME
-~/.config/aerospace/workflow.py list
-~/.config/aerospace/workflow.py --help                # every command and option
+~/.config/aerospace-extras/workflow.py save NAME --visible   # save what is on screen now
+~/.config/aerospace-extras/workflow.py restore NAME
+~/.config/aerospace-extras/workflow.py list
+~/.config/aerospace-extras/workflow.py --help                # every command and option
 ```
 
-Profiles are saved per machine in `~/.config/aerospace/workflows/` and are not
-part of the repo, since they record window titles, folders and open tabs.
+Profiles are saved per machine in `~/.config/aerospace-extras/workflows/` and
+are not part of the repo, since they record window titles, folders and open
+tabs.
+
+## Tests
+
+```sh
+tests/run.sh
+```
+
+None of the tests touch a running AeroSpace or `~/.config`: they use a stand-in
+for the `aerospace` command ([`tests/fake-aerospace`](tests/fake-aerospace))
+and a throwaway extras folder. They cover:
+
+- `workflow.py`'s config rendering and `settings` commands, under both
+  Homebrew's Python and the one that comes with macOS;
+- that every Swift tool and the app build for macOS 13;
+- what each Settings control does to the settings
+  ([`tests/SettingsModelTests.swift`](tests/SettingsModelTests.swift));
+- the Settings window end to end: open, edit, save, and a refused save
+  ([`tests/SettingsWindowTest.swift`](tests/SettingsWindowTest.swift)).
+
+The last one also saves a picture of every tab and editor along the way, and
+prints the folder they are in, so a change to the window can be looked over
+without clicking through it.
 
 ## Where things go
 
@@ -145,21 +198,22 @@ part of the repo, since they record window titles, folders and open tabs.
 | ---- | ---------- | ------------ |
 | `extras/config/aerospace.toml` | Shared AeroSpace config (template) | yes |
 | `extras/scripts/`, `extras/swift/` | Source of every tool | yes |
-| `~/.config/aerospace/aerospace.toml` | Rendered config AeroSpace reads | no |
-| `~/.config/aerospace/settings.json` | This machine's settings | no |
-| `~/.config/aerospace/workflows/` | Saved profiles | no |
-| `~/.config/aerospace/bin/` | Built `ffm-guard`, `monitor-watch`, `shortcuts` | no |
-| `~/.config/aerospace/*.log` | Logs from each tool | no |
-| `~/Applications/Workspace.app`, `~/Applications/Workspace *.app` | Profile manager and launchers | no |
-| `~/Library/LaunchAgents/local.aerospace.*.plist` | Starts the background tools at login | no |
+| `~/.config/aerospace-extras/aerospace.toml` | Rendered config AeroSpace reads | no |
+| `~/.config/aerospace-extras/settings.json` | This machine's settings | no |
+| `~/.config/aerospace-extras/workflows/` | Saved profiles | no |
+| `~/.config/aerospace-extras/bin/` | Built `ffm-guard`, `monitor-watch`, `shortcuts` | no |
+| `~/.config/aerospace-extras/*.log` | Logs from each tool | no |
+| `~/Applications/AeroSpace Extras/` | The app, and a `Workspace <name>` launcher per profile | no |
+| `~/Library/LaunchAgents/local.aerospace-extras.*.plist` | Starts AeroSpace and the background tools at login, while switched on | no |
 
 ### Source
 
 | File | Purpose |
 | ---- | ------- |
-| [`scripts/workflow.py`](scripts/workflow.py) | Saves and restores profiles; renders `aerospace.toml` (`monitor-layout`) |
+| [`scripts/workflow.py`](scripts/workflow.py) | Saves and restores profiles; renders `aerospace.toml` (`monitor-layout`); reads and writes settings (`settings`) |
 | [`scripts/ws-group.sh`](scripts/ws-group.sh) | Shows a whole workspace set, one per monitor |
-| [`swift/MonitorWatch.swift`](swift/MonitorWatch.swift) | Re-renders the config when monitors, the template or settings change |
-| [`swift/FfmGuard.swift`](swift/FfmGuard.swift) | Pauses focus-follows-mouse during permission dialogs |
-| [`swift/Shortcuts.swift`](swift/Shortcuts.swift) | The <kbd>⌥⌘?</kbd> shortcut popup |
-| [`swift/WorkspaceApp.swift`](swift/WorkspaceApp.swift) | `Workspace.app`, the profile manager |
+| [`scripts/switch.sh`](scripts/switch.sh) | Switches AeroSpace between the extras and its own config |
+| [`swift/app/`](swift/app) | **AeroSpace Extras**: the profile manager and the Settings window |
+| [`swift/tools/MonitorWatch.swift`](swift/tools/MonitorWatch.swift) | Re-renders the config when monitors, the template or settings change |
+| [`swift/tools/FfmGuard.swift`](swift/tools/FfmGuard.swift) | Pauses focus-follows-mouse during permission dialogs |
+| [`swift/tools/Shortcuts.swift`](swift/tools/Shortcuts.swift) | The <kbd>⌥⌘?</kbd> shortcut popup |

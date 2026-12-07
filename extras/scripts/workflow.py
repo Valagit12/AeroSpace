@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Named AeroSpace project/workflow layouts, and the per-machine monitor layout.
+"""Named AeroSpace project/workflow layouts, and this machine's AeroSpace config.
 
-Profiles are JSON files in ~/.config/aerospace/workflows. The script captures
-window identity and monitor names from AeroSpace, then restores the saved setup
-on demand without running a persistent enforcer.
+Profiles are JSON files in ~/.config/aerospace-extras/workflows. The script
+captures window identity and monitor names from AeroSpace, then restores the
+saved setup on demand without running a persistent enforcer.
 
-`monitor-layout` renders ~/.config/aerospace/aerospace.toml from the shared
-template in extras/config, pointing each workspace at a monitor of this machine.
+`monitor-layout` renders ~/.config/aerospace-extras/aerospace.toml from the
+shared template in extras/config and this machine's settings.json, pointing each
+workspace at a monitor of this machine. `settings` reads and writes
+settings.json for the app's Settings window.
 """
 
 from __future__ import annotations
@@ -32,7 +34,11 @@ from typing import Any
 from urllib.parse import quote
 
 
-CONFIG_DIR = Path.home() / ".config" / "aerospace"
+# Everything the extras keep on this machine. A folder of their own, apart from
+# AeroSpace's usual ~/.config/aerospace, so the extras can be installed next to
+# an existing setup and switched to and from (see switch.sh).
+# AEROSPACE_EXTRAS_DIR points every tool somewhere else, for testing.
+CONFIG_DIR = Path(os.environ.get("AEROSPACE_EXTRAS_DIR") or Path.home() / ".config" / "aerospace-extras")
 PROFILES_DIR = CONFIG_DIR / "workflows"
 # The repo's extras/ folder; this file lives in extras/scripts.
 EXTRAS_DIR = Path(__file__).resolve().parent.parent
@@ -46,11 +52,16 @@ RESTORE_LOCK_PATH = CONFIG_DIR / ".restore.lock"
 OPEN_SETS_PATH = CONFIG_DIR / "open-groups.json"
 SCHEMA_VERSION = 1
 LAUNCHER_PREFIX = "Workspace"
-WORKSPACE_APP_BUNDLE_ID = "local.aerospace.workflow.workspace"
-# Profile launchers ask Workspace.app to restore instead of restoring
-# themselves. See the comment on the executable they get written with.
-WORKSPACE_APP_SCHEME = "aeroworkspace"
-LAUNCHER_DIR = Path.home() / "Applications"
+# The app (swift/app) that manages profiles and settings. Its names differ from
+# any older Workspace.app so the two can be installed side by side.
+APP_NAME = "AeroSpace Extras"
+WORKSPACE_APP_BUNDLE_ID = "local.aerospace-extras.app"
+# Profile launchers ask the app to restore instead of restoring themselves. See
+# the comment on the executable they get written with.
+WORKSPACE_APP_SCHEME = "aerospace-extras"
+# The app and the profile launchers. Spotlight finds apps in subfolders too.
+LAUNCHER_DIR = Path.home() / "Applications" / APP_NAME
+APP_PATH = LAUNCHER_DIR / f"{APP_NAME}.app"
 # Workspaces come in sets, one workspace per monitor that is plugged in, so a set
 # is as wide as the number of monitors. The monitors take turns in this machine's
 # monitor order (see monitor_order), skipping any that are not connected:
@@ -76,8 +87,8 @@ RENDERED_HEADER = (
     "\n"
 )
 ASSIGNMENT_HEADER = "[workspace-to-monitor-force-assignment]"
-TOOL_BUNDLE_IDS = {"local.aerospace.workflow.workspace", "NULL-APP-BUNDLE-ID"}
-TOOL_APP_NAMES = {"osascript", "Workspace"}
+TOOL_BUNDLE_IDS = {WORKSPACE_APP_BUNDLE_ID, "NULL-APP-BUNDLE-ID"}
+TOOL_APP_NAMES = {"osascript", APP_NAME}
 DEFAULT_PATH = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
 os.environ["PATH"] = f"{DEFAULT_PATH}:{os.environ.get('PATH', '')}"
 
@@ -308,13 +319,13 @@ def create_launcher(
     macos_dir.mkdir(parents=True, exist_ok=True)
 
     executable = macos_dir / "launcher"
-    # This hands the restore to Workspace.app rather than running it here.
+    # This hands the restore to the app (APP_PATH) rather than running it here.
     #
     # A bundle whose executable is a shell script has no code identity of its
     # own, so macOS attributes the Apple Events that reopen terminals and tabs
     # to /bin/sh: the permission dialog asks to let "sh" control Ghostty, the
     # answer is recorded against a binary every script on the machine shares,
-    # and the next profile's launcher asks all over again. Workspace.app is a
+    # and the next profile's launcher asks all over again. The app is a
     # signed app that already needs those same permissions to save a profile,
     # so routing through it means one identity, one prompt per target app, and a
     # dialog that names something the person recognises.
@@ -323,7 +334,7 @@ def create_launcher(
     # is already running, and this app is the one you would have open while
     # clicking launchers. `open` returns before the restore finishes, so the
     # fallback below only fires when the scheme is unregistered -- that is,
-    # when Workspace.app is missing and there is nothing to route through.
+    # when the app is missing and there is nothing to route through.
     restore_url = f"{WORKSPACE_APP_SCHEME}://restore/{quote(profile_name, safe='')}"
     executable.write_text(
         "#!/bin/sh\n"
@@ -332,7 +343,7 @@ def create_launcher(
     )
     executable.chmod(0o755)
 
-    bundle_id = f"local.aerospace.workflow.{bundle_component(display_name)}"
+    bundle_id = f"local.aerospace-extras.launcher.{bundle_component(display_name)}"
     plist = app_dir / "Contents" / "Info.plist"
     plist.write_text(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -377,7 +388,7 @@ def create_command_launcher(
     )
     executable.chmod(0o755)
 
-    bundle_id = f"local.aerospace.workflow.{bundle_component(display_name)}"
+    bundle_id = f"local.aerospace-extras.launcher.{bundle_component(display_name)}"
     plist = app_dir / "Contents" / "Info.plist"
     plist.write_text(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -402,21 +413,9 @@ def create_command_launcher(
     return app_dir
 
 
-def create_management_launchers(output_dir: Path | None = None) -> list[Path]:
-    output_dir = output_dir or LAUNCHER_DIR
-    for old_name in (
-        "Workspace Save",
-        "Workspace Save Advanced",
-        "Workspace Update",
-        "Workspace Delete",
-        "Workspace Rename",
-        "Workspace List",
-    ):
-        old_app = output_dir.expanduser() / f"{old_name}.app"
-        if old_app.exists():
-            shutil.rmtree(old_app)
+def create_management_launchers() -> list[Path]:
     run([str(EXTRAS_DIR / "install.sh"), "app"], check=True)
-    return [output_dir.expanduser() / "Workspace.app"]
+    return [APP_PATH]
 
 
 def remove_launcher(profile_name: str, output_dir: Path | None = None) -> Path | None:
@@ -454,28 +453,35 @@ def load_settings() -> dict[str, Any]:
         return {}
     except (OSError, json.JSONDecodeError) as exc:
         fail(f"Could not read {SETTINGS_PATH}: {exc}")
+    validate_settings(settings)
+    return settings
+
+
+def validate_settings(settings: Any) -> None:
     if not isinstance(settings, dict):
         fail(f"{SETTINGS_PATH} must hold a JSON object")
-    return settings
+    order = settings.get("monitor_order", [])
+    if not isinstance(order, list) or not all(isinstance(name, str) and name for name in order):
+        fail(f'{SETTINGS_PATH}: "monitor_order" must be a list of monitor names')
+    overrides = settings.get("aerospace", {})
+    if not isinstance(overrides, dict):
+        fail(f'{SETTINGS_PATH}: "aerospace" must be an object of "dotted.key": value')
+    for key in overrides:
+        if not all(part.strip() for part in key.split(".")):
+            fail(f'{SETTINGS_PATH}: "{key}" is not an aerospace.toml key')
 
 
 def monitor_order() -> tuple[str, ...]:
     """This machine's monitors, named as `aerospace list-monitors` prints them, in
     the order they take workspaces. Empty when unset, which leaves every monitor
     in AeroSpace's id order."""
-    order = load_settings().get("monitor_order", [])
-    if not isinstance(order, list) or not all(isinstance(name, str) for name in order):
-        fail(f'{SETTINGS_PATH}: "monitor_order" must be a list of monitor names')
-    return tuple(order)
+    return tuple(load_settings().get("monitor_order", []))
 
 
 def aerospace_overrides() -> dict[str, Any]:
     """The aerospace.toml options this machine sets differently from the shared
     template, by dotted key: {"gaps.outer.top": 8}. A null value removes the key."""
-    overrides = load_settings().get("aerospace", {})
-    if not isinstance(overrides, dict):
-        fail(f'{SETTINGS_PATH}: "aerospace" must be an object of "dotted.key": value')
-    return overrides
+    return load_settings().get("aerospace", {})
 
 
 def ordered_monitor_names(monitors: list[dict[str, Any]]) -> tuple[str, ...]:
@@ -2202,7 +2208,7 @@ def profile_details(name: str) -> dict[str, Any]:
 
 
 def cmd_install_launchers(args: argparse.Namespace) -> None:
-    paths = create_management_launchers(Path(args.output_dir))
+    paths = create_management_launchers()
     for path in paths:
         print(f"Created launcher -> {path}")
 
@@ -2236,10 +2242,9 @@ def app_state() -> dict[str, Any]:
 
 
 def cmd_app(_args: argparse.Namespace) -> None:
-    app_path = LAUNCHER_DIR / "Workspace.app"
-    if not app_path.exists():
-        fail(f"Workspace.app is not installed at {app_path}. Run install-launchers first.")
-    subprocess.Popen(["/usr/bin/open", str(app_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not APP_PATH.exists():
+        fail(f"{APP_NAME} is not installed at {APP_PATH}. Run install-launchers first.")
+    subprocess.Popen(["/usr/bin/open", str(APP_PATH)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def cmd_state(_args: argparse.Namespace) -> None:
@@ -2357,12 +2362,10 @@ def toml_value_end(lines: list[str], start: int, column: int) -> int:
     return len(lines)
 
 
-def toml_layout(lines: list[str]) -> tuple[dict[str, tuple[int, int, int]], dict[str, int]]:
-    """Where every key is, by full dotted path, as (first line, line after the
-    value, column after the `=`), and the line each table's keys end before. The
-    top level, before any [table], is the table named ""."""
-    keys: dict[str, tuple[int, int, int]] = {}
-    table_ends = {"": 0}
+def toml_entries(lines: list[str]) -> Iterable[tuple[str, str, int, int, int]]:
+    """Every table header, key and unreadable line, in order, as (kind, full
+    dotted path or line text, first line, line after it, column after the `=`).
+    Kind is "table", "key" or "junk"."""
     table = ""
     index = 0
     while index < len(lines):
@@ -2371,17 +2374,184 @@ def toml_layout(lines: list[str]) -> tuple[dict[str, tuple[int, int, int]], dict
         key = None if header or stripped.startswith("#") else TOML_KEY.match(lines[index])
         if header:
             table = dotted(header.group(1))
-            table_ends[table] = index + 1
+            yield "table", table, index, index + 1, 0
             index += 1
         elif key:
             end = toml_value_end(lines, index, key.end())
             name = dotted(key.group(1))
-            keys[f"{table}.{name}" if table else name] = (index, end, key.end())
-            table_ends[table] = end
+            yield "key", f"{table}.{name}" if table else name, index, end, key.end()
             index = end
         else:
+            if stripped and not stripped.startswith("#"):
+                yield "junk", stripped, index, index + 1, 0
             index += 1
+
+
+def toml_layout(lines: list[str]) -> tuple[dict[str, tuple[int, int, int]], dict[str, int]]:
+    """Where every key is, by full dotted path, as (first line, line after the
+    value, column after the `=`), and the line each table's keys end before. The
+    top level, before any [table], is the table named ""."""
+    keys: dict[str, tuple[int, int, int]] = {}
+    table_ends = {"": 0}
+    table = ""
+    for kind, path, start, end, column in toml_entries(lines):
+        if kind == "table":
+            table = path
+            table_ends[table] = end
+        elif kind == "key":
+            keys[path] = (start, end, column)
+            table_ends[table] = end
     return keys, table_ends
+
+
+TOML_ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
+TOML_NUMBER = re.compile(r"[+-]?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?")
+
+
+def toml_skip(text: str, at: int) -> int:
+    """Past any spaces, line breaks and comments."""
+    while at < len(text):
+        if text[at] in " \t\r\n":
+            at += 1
+        elif text[at] == "#":
+            end = text.find("\n", at)
+            at = len(text) if end < 0 else end
+        else:
+            break
+    return at
+
+
+def parse_toml_key(text: str, at: int) -> tuple[list[str], int]:
+    """A key inside an inline table, split at its dots."""
+    parts: list[str] = []
+    while True:
+        at = toml_skip(text, at)
+        if text.startswith(("'", '"'), at):
+            part, at = parse_toml_value(text, at)
+        else:
+            bare = TOML_BARE_KEY.match(text, at)
+            if not bare:
+                raise ValueError(f"expected a key at {text[at:at + 20]!r}")
+            part, at = bare.group(), bare.end()
+        parts.append(part)
+        at = toml_skip(text, at)
+        if not text.startswith(".", at):
+            return parts, at
+        at += 1
+
+
+def parse_toml_value(text: str, at: int = 0) -> tuple[Any, int]:
+    """The TOML value that starts at text[at], and where it ends. Covers what
+    aerospace.toml uses: strings, numbers, booleans, arrays and inline tables."""
+    at = toml_skip(text, at)
+    if text.startswith('"', at):
+        chars: list[str] = []
+        at += 1
+        while True:
+            if at >= len(text) or text[at] == "\n":
+                raise ValueError("a string is missing its closing quote")
+            char = text[at]
+            if char == '"':
+                return "".join(chars), at + 1
+            if char != "\\":
+                chars.append(char)
+                at += 1
+                continue
+            code = text[at + 1:at + 2]
+            if code in TOML_ESCAPES:
+                chars.append(TOML_ESCAPES[code])
+                at += 2
+            elif code in ("u", "U"):
+                width = 4 if code == "u" else 8
+                chars.append(chr(int(text[at + 2:at + 2 + width], 16)))
+                at += 2 + width
+            else:
+                raise ValueError(f"unknown escape \\{code} in a string")
+    if text.startswith("'", at):
+        end = text.find("'", at + 1)
+        if end < 0 or "\n" in text[at:end]:
+            raise ValueError("a string is missing its closing quote")
+        return text[at + 1:end], end + 1
+    if text.startswith("[", at):
+        items: list[Any] = []
+        at += 1
+        while True:
+            at = toml_skip(text, at)
+            if text.startswith("]", at):
+                return items, at + 1
+            item, at = parse_toml_value(text, at)
+            items.append(item)
+            at = toml_skip(text, at)
+            if text.startswith(",", at):
+                at += 1
+            elif not text.startswith("]", at):
+                raise ValueError("expected , or ] in a list")
+    if text.startswith("{", at):
+        table: dict[str, Any] = {}
+        at = toml_skip(text, at + 1)
+        if text.startswith("}", at):
+            return table, at + 1
+        while True:
+            parts, at = parse_toml_key(text, at)
+            if not text.startswith("=", at):
+                raise ValueError("expected = after a key in { }")
+            value, at = parse_toml_value(text, at + 1)
+            target = table
+            for part in parts[:-1]:
+                target = target.setdefault(part, {})
+            target[parts[-1]] = value
+            at = toml_skip(text, at)
+            if text.startswith("}", at):
+                return table, at + 1
+            if not text.startswith(",", at):
+                raise ValueError("expected , or } in { }")
+            at += 1
+    for word, value in (("true", True), ("false", False)):
+        if text.startswith(word, at):
+            return value, at + len(word)
+    number = TOML_NUMBER.match(text, at)
+    if number:
+        raw = number.group().replace("_", "")
+        return (float(raw) if any(char in raw for char in ".eE") else int(raw)), number.end()
+    raise ValueError(f"cannot read a value at {text[at:at + 20].strip()!r}")
+
+
+def read_toml(text: str) -> dict[str, Any]:
+    """Every key in an aerospace.toml by full dotted path, with its value.
+
+    Raises ValueError for what would make AeroSpace reject the file: a line or
+    value it cannot read, a key set twice, a [table] opened twice, or a key that
+    holds a value and is also used as a table."""
+    lines = text.splitlines(keepends=True)
+    values: dict[str, Any] = {}
+    tables: set[str] = set()
+    for kind, path, start, end, column in toml_entries(lines):
+        where = f"line {start + 1}"
+        if kind == "junk":
+            raise ValueError(f"{where}: cannot read {path[:40]!r}")
+        if kind == "table":
+            if path in tables:
+                raise ValueError(f"{where}: [{path}] appears twice")
+            tables.add(path)
+            continue
+        if path in values:
+            raise ValueError(f"{where}: {path} is set twice")
+        source = "".join(lines[start:end])[column:]
+        try:
+            value, after = parse_toml_value(source)
+        except (ValueError, IndexError) as exc:
+            raise ValueError(f"{where}: {path}: {exc}") from None
+        rest = toml_skip(source, after)
+        if rest < len(source):
+            raise ValueError(f"{where}: unexpected {source[rest:].strip()[:20]!r} after {path}")
+        values[path] = value
+    for name in set(values) | tables:
+        parts = name.split(".")
+        for cut in range(1, len(parts)):
+            prefix = ".".join(parts[:cut])
+            if prefix in values:
+                raise ValueError(f"{prefix} holds a value, so it cannot also hold {name}")
+    return values
 
 
 def apply_overrides(text: str, overrides: dict[str, Any]) -> str:
@@ -2421,55 +2591,59 @@ def apply_overrides(text: str, overrides: dict[str, Any]) -> str:
 
 
 def check_toml(text: str) -> None:
-    """Refuse to write a config that does not parse, so a bad setting leaves the
-    working config in place. Python before 3.11 has no TOML parser; there
-    AeroSpace reports the error itself after the reload."""
+    """Refuse to write a config AeroSpace would reject, so a bad setting leaves the
+    working config in place."""
     try:
-        import tomllib
+        read_toml(text)
+    except ValueError as exc:
+        fail(f"These settings would break aerospace.toml: {exc}")
+    try:
+        import tomllib  # Python 3.11+, and stricter than read_toml
     except ImportError:
         return
     try:
         tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        fail(f"aerospace.toml would not parse with the settings in {SETTINGS_PATH}: {exc}")
+        fail(f"These settings would break aerospace.toml: {exc}")
 
 
-def cmd_monitor_layout(args: argparse.Namespace) -> None:
-    """Render aerospace.toml from the shared template, pointing every workspace at
-    the monitor whose turn it is for the monitors plugged in right now, then
-    reload AeroSpace. If the monitors changed, also show the focused workspace's
-    set. Does nothing if aerospace.toml already matches."""
-    slots = ordered_monitor_names(list_monitors())
-    if not slots:
-        fail("AeroSpace reports no monitors")
-    section = assignment_section(slots)
-    if args.print:
-        print(section, end="")
-        return
+def base_config_path() -> Path:
+    """The config this machine's is rendered from: the shared template, or, for
+    workflow.py copied out on its own, the live file, edited in place."""
+    return CONFIG_TEMPLATE_PATH if CONFIG_TEMPLATE_PATH.exists() else AEROSPACE_CONFIG_PATH.resolve()
+
+
+def render_config(section: str, overrides: dict[str, Any]) -> str:
+    text = apply_overrides(replace_assignment_section(base_config_path(), section), overrides)
     if CONFIG_TEMPLATE_PATH.exists():
-        # Replaced as a whole rather than written through, so a link left over
-        # from an older setup cannot carry this machine's monitors into the repo.
-        config_path = AEROSPACE_CONFIG_PATH
-        updated = RENDERED_HEADER.format(template=CONFIG_TEMPLATE_PATH) + apply_overrides(
-            replace_assignment_section(CONFIG_TEMPLATE_PATH, section), aerospace_overrides()
-        )
-    else:
-        # workflow.py on its own, without the repo: edit the live file in place.
-        config_path = AEROSPACE_CONFIG_PATH.resolve()
-        updated = apply_overrides(replace_assignment_section(config_path, section), aerospace_overrides())
-    check_toml(updated)
-    if args.dry_run:
-        print(updated, end="")
-        return
+        text = RENDERED_HEADER.format(template=CONFIG_TEMPLATE_PATH) + text
+    check_toml(text)
+    return text
+
+
+def running_this_config() -> bool:
+    """Whether the AeroSpace that is running reads this machine's rendered config.
+    It may be running another setup's config instead, or not be running at all."""
+    path = aerospace("config", "--config-path", check=False).strip()
+    return bool(path) and Path(path).resolve() == AEROSPACE_CONFIG_PATH.resolve()
+
+
+def write_config(slots: tuple[str, ...], *, show: bool) -> str:
+    """Render and write this machine's config for monitors `slots`. If AeroSpace is
+    running it, reload it and, when the monitors changed and `show` is set, show
+    the focused workspace's set. Returns what happened, for the log."""
+    section = assignment_section(slots)
+    updated = render_config(section, aerospace_overrides())
+    # Written to AEROSPACE_CONFIG_PATH itself, replacing rather than writing
+    # through any link there, so the template in the repo is never overwritten.
+    config_path = AEROSPACE_CONFIG_PATH if CONFIG_TEMPLATE_PATH.exists() else AEROSPACE_CONFIG_PATH.resolve()
     current = config_path.read_text() if config_path.exists() else ""
     if updated == current:
-        print(f"aerospace.toml already matches {len(slots)} monitor(s): {', '.join(slots)}")
-        return
+        return f"aerospace.toml already matches {len(slots)} monitor(s): {', '.join(slots)}"
     config_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = config_path.with_name(f".{config_path.name}.monitor-layout")
     temporary.write_text(updated)
     os.replace(temporary, config_path)
-    aerospace("reload-config", "--no-gui", check=False)
     monitors_changed = section not in current
     message = (
         f"Workspace sets are now {len(slots)} wide: {', '.join(slots)}"
@@ -2477,13 +2651,95 @@ def cmd_monitor_layout(args: argparse.Namespace) -> None:
         else "Re-rendered aerospace.toml with the current template and settings"
     )
     log_message(message)
-    print(message)
-    if args.no_show or not monitors_changed:
-        return
-    focused = aerospace("list-workspaces", "--focused", check=False).strip()
-    script = CONFIG_DIR / "ws-group.sh"
-    if focused.isdigit() and script.exists():
-        run([str(script), focused], check=False)
+    if not running_this_config():
+        return message
+    aerospace("reload-config", "--no-gui", check=False)
+    if show and monitors_changed:
+        focused = aerospace("list-workspaces", "--focused", check=False).strip()
+        script = CONFIG_DIR / "ws-group.sh"
+        if focused.isdigit() and script.exists():
+            run([str(script), focused], check=False)
+    return message
+
+
+def cmd_monitor_layout(args: argparse.Namespace) -> None:
+    """Render aerospace.toml from the shared template and settings.json, pointing
+    every workspace at the monitor whose turn it is for the monitors plugged in
+    right now. Does nothing if aerospace.toml already matches."""
+    slots = ordered_monitor_names(list_monitors())
+    if not slots:
+        fail("AeroSpace reports no monitors")
+    if args.print:
+        print(assignment_section(slots), end="")
+    elif args.dry_run:
+        print(render_config(assignment_section(slots), aerospace_overrides()), end="")
+    else:
+        print(write_config(slots, show=not args.no_show))
+
+
+def connected_monitors() -> list[str] | None:
+    """Monitor names in AeroSpace's order, or None if AeroSpace is not running."""
+    try:
+        monitors = list_monitors()
+    except WorkflowError:
+        return None
+    by_id = sorted(monitors, key=lambda m: int(m.get("monitor-id", 0)))
+    return [str(monitor.get("monitor-name") or "") for monitor in by_id]
+
+
+def cmd_settings_show(_args: argparse.Namespace) -> None:
+    """Everything the Settings window needs, as JSON."""
+    try:
+        shared = read_toml(base_config_path().read_text())
+    except (OSError, ValueError) as exc:
+        fail(f"Could not read {base_config_path()}: {exc}")
+    monitors = connected_monitors()
+    print(json.dumps({
+        "settings_path": str(SETTINGS_PATH),
+        "template_path": str(base_config_path()),
+        "settings": load_settings(),
+        "shared": {key: value for key, value in shared.items() if not key.startswith("workspace-to-monitor-force-assignment.")},
+        "connected_monitors": monitors or [],
+        "aerospace_running": monitors is not None,
+        "active": monitors is not None and running_this_config(),
+    }, ensure_ascii=False))
+
+
+def cmd_settings_set(_args: argparse.Namespace) -> None:
+    """Replace monitor_order and aerospace in settings.json with the JSON object
+    on stdin, after checking the config they make, then apply them."""
+    try:
+        new = json.loads(sys.stdin.read())
+    except json.JSONDecodeError as exc:
+        fail(f"Settings are not valid JSON: {exc}")
+    if not isinstance(new, dict):
+        fail("Settings must be a JSON object")
+    settings = dict(load_settings())
+    for key in ("monitor_order", "aerospace"):
+        if new.get(key):
+            settings[key] = new[key]
+        else:
+            settings.pop(key, None)
+    validate_settings(settings)
+    # The monitor section does not affect whether overrides are valid, so the
+    # check works the same with AeroSpace not running.
+    check_toml(apply_overrides(base_config_path().read_text(), settings.get("aerospace", {})))
+    SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary = SETTINGS_PATH.with_name(f".{SETTINGS_PATH.name}.new")
+    temporary.write_text(json.dumps(settings, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    os.replace(temporary, SETTINGS_PATH)
+    load_settings.cache_clear()
+    slot_monitors.cache_clear()
+    log_message(f"Saved {SETTINGS_PATH}")
+    monitors = connected_monitors()
+    if monitors is None:
+        message = "Saved. AeroSpace is not running, so they apply when it starts."
+    else:
+        write_config(ordered_monitor_names(list_monitors()), show=False)
+        message = "Saved and applied." if running_this_config() else (
+            "Saved. AeroSpace is running another config right now; these apply when you switch to this one."
+        )
+    print(json.dumps({"ok": True, "message": message}))
 
 
 def cmd_restore(args: argparse.Namespace) -> None:
@@ -2768,14 +3024,13 @@ def build_parser() -> argparse.ArgumentParser:
     launcher.add_argument("--output-dir", default=str(LAUNCHER_DIR))
     launcher.set_defaults(func=cmd_launcher)
 
-    install = sub.add_parser("install-launchers", help="create Spotlight management launchers")
-    install.add_argument("--output-dir", default=str(LAUNCHER_DIR))
+    install = sub.add_parser("install-launchers", help="build and register the AeroSpace Extras app")
     install.set_defaults(func=cmd_install_launchers)
 
-    app = sub.add_parser("app", help="open the full Workspace UI")
+    app = sub.add_parser("app", help="open the AeroSpace Extras app")
     app.set_defaults(func=cmd_app)
 
-    state = sub.add_parser("state", help="print Workspace UI state as JSON")
+    state = sub.add_parser("state", help="print the app's workspace state as JSON")
     state.set_defaults(func=cmd_state)
 
     defaults = sub.add_parser("defaults", help="reset monitor workspace defaults")
@@ -2793,6 +3048,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     layout.add_argument("--no-show", action="store_true", help="after a change, do not switch to the focused set")
     layout.set_defaults(func=cmd_monitor_layout)
+
+    settings = sub.add_parser("settings", help="read or write this machine's settings.json (for the Settings window)")
+    settings_sub = settings.add_subparsers(dest="settings_command", required=True)
+    settings_sub.add_parser(
+        "show", help="print the settings, the shared config's values and the connected monitors as JSON"
+    ).set_defaults(func=cmd_settings_show)
+    settings_sub.add_parser(
+        "set", help="save monitor_order and aerospace from a JSON object on stdin, then apply them"
+    ).set_defaults(func=cmd_settings_set)
 
     return parser
 

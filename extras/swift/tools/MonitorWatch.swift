@@ -9,16 +9,17 @@
 import CoreGraphics
 import Foundation
 
-let configDir = NSHomeDirectory() + "/.config/aerospace"
-let workflowPath = configDir + "/workflow.py"
-let settingsPath = configDir + "/settings.json"
+// The extras' folder on this machine; AEROSPACE_EXTRAS_DIR points it elsewhere for testing.
+let kitDir = ProcessInfo.processInfo.environment["AEROSPACE_EXTRAS_DIR"] ?? NSHomeDirectory() + "/.config/aerospace-extras"
+let workflowPath = kitDir + "/workflow.py"
+let settingsPath = kitDir + "/settings.json"
 // The shared template in the repo, found through the workflow.py link that
 // install.sh makes: <repo>/extras/scripts/workflow.py -> <repo>/extras/config.
 let templatePath = URL(fileURLWithPath: workflowPath).resolvingSymlinksInPath()
     .deletingLastPathComponent().deletingLastPathComponent()
     .appendingPathComponent("config/aerospace.toml").path
-let lockPath = configDir + "/.monitor-watch.lock"
-let logPath = configDir + "/monitor-watch.log"
+let lockPath = kitDir + "/.monitor-watch.lock"
+let logPath = kitDir + "/monitor-watch.log"
 let pollSeconds: TimeInterval = 2
 // AeroSpace notices a new monitor a moment after macOS does; the second run
 // catches the case where the first one still saw the old list.
