@@ -15,7 +15,7 @@ done
 if test -z "$build_info_file"; then echo "--build-info-file is mandatory" > /dev/stderr; exit 1; fi
 
 export SWIFTPM_WARNINGS_AS_ERRORS=1
-swift_build_cli=(build -c release --arch arm64 --arch x86_64 --product aerospace)
+swift_build_cli=(build -c release --arch arm64 --arch x86_64 --product aerospace-plus)
 swift "${swift_build_cli[@]}" \
     -Xlinker -sectcreate \
     -Xlinker __TEXT \
@@ -23,15 +23,15 @@ swift "${swift_build_cli[@]}" \
     -Xlinker "$build_info_file"
 cli_bin_path="$(swift "${swift_build_cli[@]}" --show-bin-path)"
 
-cp -r "$cli_bin_path/aerospace" .release/aerospace
+cp -r "$cli_bin_path/aerospace-plus" .release/aerospace-plus
 
 # Binary reproducibility: strip non-portable rpaths
 # https://github.com/swiftlang/swift-package-manager/issues/10760
-/usr/bin/xcrun objdump --macho --rpaths --no-leading-headers --arch all .release/aerospace |
+/usr/bin/xcrun objdump --macho --rpaths --no-leading-headers --arch all .release/aerospace-plus |
     grep -vE '^(@|/usr/lib/swift$)' |
     sort -u |
     while IFS= read -r rpath; do
-        install_name_tool -delete_rpath "$rpath" .release/aerospace
+        install_name_tool -delete_rpath "$rpath" .release/aerospace-plus
     done
 
-codesign -s "$codesign_identity" .release/aerospace
+codesign -s "$codesign_identity" .release/aerospace-plus
