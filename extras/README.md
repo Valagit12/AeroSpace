@@ -32,17 +32,32 @@ existing setup keeps working and you can switch between the two.
 
 ## Install
 
-You need macOS 13 or later, [AeroSpace](https://nikitabobko.github.io/AeroSpace/guide#installation),
-the Xcode Command Line Tools (`xcode-select --install`) and `python3` (the one
-that comes with macOS is fine).
+On any Mac with macOS 13 or later, paste this into Terminal:
 
 ```sh
-git clone <this repo>
-cd AeroSpace/extras
-./install.sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/Valagit12/AeroSpace/extras/extras/bootstrap.sh)"
 ```
 
-The first install ends by opening the setup window:
+It installs whatever the Mac is missing and skips what is already there:
+
+| What | Why | What you do |
+| ---- | --- | ----------- |
+| Xcode Command Line Tools | Build the extras (and bring `git` and `python3`) | Click **Install** in the window that opens; 5–15 minutes |
+| Homebrew, only if AeroSpace is missing | Installs AeroSpace | Type your Mac's password |
+| AeroSpace | The window manager the extras run on | Nothing |
+| This repo, cloned to `~/AeroSpace` | The extras themselves | Nothing |
+
+Then it runs `install.sh`, which builds everything in under a minute and opens
+the setup window. Running the line again later updates the Mac. To clone
+somewhere else, put `AEROSPACE_EXTRAS_REPO=~/somewhere` in front of it.
+
+Already have a clone? `cd AeroSpace/extras && ./install.sh` does the same,
+installing AeroSpace with Homebrew if it is missing.
+
+The first time AeroSpace starts, macOS asks you to allow it under
+**Privacy & Security ▸ Accessibility**, since that is how it moves windows.
+
+The install ends by opening the setup window:
 
 | Step | What it covers |
 | ---- | -------------- |
@@ -55,11 +70,11 @@ The first install ends by opening the setup window:
 
 Nothing is saved until the last step, and AeroSpace keeps running its own
 config unless you switch there. Reopen setup any time from the app menu
-(**Set Up AeroSpace Extras…**). To update a machine later, run
-`git pull && ./install.sh`.
+(**Set Up AeroSpace Extras…**). To update a machine later, run the line above
+again, or `git pull && ./install.sh` in the clone.
 
-`install.sh` runs these steps; name any of them to run only those, e.g.
-`./install.sh config`:
+`install.sh` runs these steps, after installing AeroSpace if it is missing.
+Name any of them to run only those, e.g. `./install.sh config`:
 
 | Step     | What it does |
 | -------- | ------------ |
@@ -228,6 +243,8 @@ looked over without clicking through it.
 
 | File | Purpose |
 | ---- | ------- |
+| [`bootstrap.sh`](bootstrap.sh) | The one-line install: gets what a new Mac is missing, clones the repo, runs `install.sh` |
+| [`install.sh`](install.sh) | Installs AeroSpace if needed, then builds and installs the extras |
 | [`scripts/workflow.py`](scripts/workflow.py) | Saves and restores profiles; renders `aerospace.toml` (`monitor-layout`); reads and writes settings (`settings`) |
 | [`scripts/ws-group.sh`](scripts/ws-group.sh) | Shows a whole workspace set, one per monitor |
 | [`scripts/switch.sh`](scripts/switch.sh) | Switches AeroSpace between the extras and its own config |

@@ -38,6 +38,14 @@ for step in SetupStep.allCases {
     render(SetupView(setup: setup), "setup-\(step.rawValue + 1)-\(step.title)", size: setupSize)
 }
 
+// On a Mac without AeroSpace, setup says how to install it, and noticed once it is.
+Setup.findAeroSpace = { false }
+check(!setup.aerospaceInstalled, "sees AeroSpace missing")
+setup.step = .welcome
+render(SetupView(setup: setup), "setup-1-Welcome-no-AeroSpace", size: setupSize)
+Setup.findAeroSpace = { true }
+check(setup.aerospaceInstalled, "sees AeroSpace once it is installed, without reopening")
+
 // 2. Steps move forward and back, and stop at the ends.
 setup.step = .welcome
 setup.back()

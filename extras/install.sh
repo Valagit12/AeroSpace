@@ -14,6 +14,9 @@
 #   agents  set up the background tools and the agent that starts AeroSpace
 #           with the extras; they only run once you switch to the extras
 #
+# A full install first installs AeroSpace with Homebrew if it is missing. On a
+# Mac without Homebrew or the Command Line Tools, bootstrap.sh sets those up too.
+#
 # Everything goes in its own places, apart from AeroSpace's usual config, so an
 # existing setup keeps working. Installing does not switch AeroSpace over: the
 # first full install opens the setup window, which asks at the end. From a
@@ -36,6 +39,20 @@ rendered_marker='# Rendered by `workflow.py monitor-layout`'
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 say() { printf '==> %s\n' "$*"; }
+
+aerospace_installed() { [ -d /Applications/AeroSpace.app ] || [ -d "$HOME/Applications/AeroSpace.app" ]; }
+
+# The extras run on top of AeroSpace, so a full install gets it first.
+ensure_aerospace() {
+  aerospace_installed && return 0
+  if command -v brew >/dev/null 2>&1; then
+    say "installing AeroSpace with Homebrew"
+    brew install --cask nikitabobko/tap/aerospace
+  else
+    say "AeroSpace is not installed, and there is no Homebrew to install it with."
+    say "Run bootstrap.sh instead, or install AeroSpace (https://nikitabobko.github.io/AeroSpace/guide#installation) and then this again."
+  fi
+}
 
 back_up() {
   mkdir -p "$backup_dir"
@@ -224,10 +241,11 @@ step_agents() {
 
 full=0
 if [ $# -eq 0 ]; then set -- link config tools app agents; full=1; fi
+if [ "$full" = 1 ]; then ensure_aerospace; fi
 for step in "$@"; do
   case "$step" in
     link | config | tools | app | agents) "step_$step" ;;
-    -h | --help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install.sh: unknown step '$step' (expected link, config, tools, app or agents)" >&2; exit 2 ;;
   esac
 done

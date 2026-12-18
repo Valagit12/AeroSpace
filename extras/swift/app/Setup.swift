@@ -48,20 +48,27 @@ final class Setup: ObservableObject {
         "key-mapping.preset",
     ]
 
+    static let installAeroSpaceCommand = "brew install --cask nikitabobko/tap/aerospace"
+
     let settings: SettingsModel
-    let aerospaceInstalled: Bool
+    /// Asked each time, so installing AeroSpace while setup is open shows up. Tests replace it.
+    static var findAeroSpace: () -> Bool = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: "bobko.aerospace") != nil }
+    var aerospaceInstalled: Bool { Setup.findAeroSpace() }
     @Published var step: SetupStep = .welcome
     /// Set once the choices are saved, and AeroSpace switched if that was asked for.
     @Published private(set) var finished = false
     @Published private(set) var switched = false
     private var settingsChanges: AnyCancellable?
+    private var appActivations: AnyCancellable?
 
     init(settings: SettingsModel = SettingsModel()) {
         self.settings = settings
-        aerospaceInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "bobko.aerospace") != nil
         // gap(), gapsDiffer() and highlights read from `settings`, so a view
         // watching only this object (GapRow) must redraw when `settings` changes.
         settingsChanges = settings.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        // Coming back from Terminal, e.g. after installing AeroSpace: check again.
+        appActivations = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     func load() { settings.load() }

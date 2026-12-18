@@ -1,3 +1,11 @@
+> **This fork adds [AeroSpace Extras](extras/README.md)**: workspace sets that follow your
+> monitors, a setup window, Settings, and saved workspace profiles. Install on any Mac
+> (macOS 13+) by pasting this into Terminal:
+>
+> ```sh
+> bash -c "$(curl -fsSL https://raw.githubusercontent.com/Valagit12/AeroSpace/extras/extras/bootstrap.sh)"
+> ```
+
 # AeroSpace Beta [![Build](https://github.com/nikitabobko/AeroSpace/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/nikitabobko/AeroSpace/actions/workflows/build.yml)
 
 <img src="./resources/Assets.xcassets/AppIcon.appiconset/icon.png" width="40%" align="right">

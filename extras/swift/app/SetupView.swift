@@ -216,8 +216,18 @@ struct WelcomeStep: View {
                 if setup.aerospaceInstalled {
                     CheckRow(state: .good, text: "AeroSpace is installed.")
                 } else {
-                    CheckRow(state: .bad, text: "AeroSpace isn\u{2019}t installed. The extras run on top of it.")
-                    Link("How to install AeroSpace", destination: URL(string: "https://nikitabobko.github.io/AeroSpace/guide#installation")!)
+                    CheckRow(state: .bad, text: "AeroSpace isn\u{2019}t installed. The extras run on top of it. Run this in Terminal, then come back here:")
+                    HStack {
+                        Text(Setup.installAeroSpaceCommand)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(Setup.installAeroSpaceCommand, forType: .string)
+                        }
+                    }
+                    .padding(.leading, 30)
+                    Link("Other ways to install AeroSpace", destination: URL(string: "https://nikitabobko.github.io/AeroSpace/guide#installation")!)
                         .padding(.leading, 30)
                 }
                 if !settings.isLoaded {
