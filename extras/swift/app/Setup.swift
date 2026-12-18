@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// The setup window's steps, in order.
 enum SetupStep: Int, CaseIterable, Identifiable {
@@ -32,7 +33,7 @@ enum SetupStep: Int, CaseIterable, Identifiable {
 /// switching AeroSpace over if asked. Choices are edits to a SettingsModel and
 /// are saved together at the end, so leaving halfway changes nothing.
 final class Setup: ObservableObject {
-    /// Present once setup has been finished or closed; it then only opens on request.
+    /// Present once setup has been finished; it then only opens on request.
     static var donePath: String { kitDir + "/.setup-done" }
     static var isDone: Bool { FileManager.default.fileExists(atPath: donePath) }
     static func markDone() { FileManager.default.createFile(atPath: donePath, contents: nil) }
@@ -53,10 +54,14 @@ final class Setup: ObservableObject {
     /// Set once the choices are saved, and AeroSpace switched if that was asked for.
     @Published private(set) var finished = false
     @Published private(set) var switched = false
+    private var settingsChanges: AnyCancellable?
 
     init(settings: SettingsModel = SettingsModel()) {
         self.settings = settings
         aerospaceInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "bobko.aerospace") != nil
+        // gap(), gapsDiffer() and highlights read from `settings`, so a view
+        // watching only this object (GapRow) must redraw when `settings` changes.
+        settingsChanges = settings.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     func load() { settings.load() }

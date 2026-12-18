@@ -201,6 +201,12 @@ class Cli(unittest.TestCase):
         self.settings_set({"monitor_order": [], "aerospace": {"accordion-padding": 40}})
         self.assertEqual(json.loads((self.kit / "settings.json").read_text()), {"note": "mine", "aerospace": {"accordion-padding": 40}})
 
+    def test_says_plainly_that_aerospace_is_not_running(self):
+        result = self.run_workflow("state", check=False, FAKE_MONITORS=None)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AeroSpace isn't running", result.stderr)
+        self.assertNotIn("Command failed", result.stderr)
+
     def test_saves_without_aerospace_running(self):
         reply = json.loads(self.settings_set({"aerospace": {"accordion-padding": 40}}, FAKE_MONITORS=None).stdout)
         self.assertIn("apply when it starts", reply["message"])

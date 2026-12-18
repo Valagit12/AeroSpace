@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// A value as settings.json and the shared config hold it.
 enum JSONValue: Hashable {
@@ -160,6 +160,10 @@ final class SettingsModel: ObservableObject {
 
     var hasChanges: Bool { monitorOrder != savedOrder || overrides != savedOverrides }
 
+    /// The screens macOS has now, by the names AeroSpace gives monitors (it uses
+    /// NSScreen.localizedName too). Tests replace it.
+    static var screenNames: () -> [String] = { NSScreen.screens.map(\.localizedName) }
+
     // MARK: Loading and saving
 
     /// Takes in `workflow.py settings show` output.
@@ -169,8 +173,10 @@ final class SettingsModel: ObservableObject {
         }
         let settings = root["settings"] as? [String: Any] ?? [:]
         shared = (root["shared"] as? [String: Any] ?? [:]).mapValues(JSONValue.init)
-        connected = root["connected_monitors"] as? [String] ?? []
         aerospaceRunning = root["aerospace_running"] as? Bool ?? false
+        // Setup usually runs before AeroSpace does, so without it ask macOS:
+        // otherwise even the laptop's own screen would read "Not connected".
+        connected = aerospaceRunning ? root["connected_monitors"] as? [String] ?? [] : Self.screenNames()
         active = root["active"] as? Bool ?? false
         settingsPath = root["settings_path"] as? String ?? ""
         templatePath = root["template_path"] as? String ?? ""

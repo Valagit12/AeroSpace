@@ -228,6 +228,8 @@ def run(
         proc = subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout:g}s")
     if check and proc.returncode != 0:
         detail = proc.stderr.strip() or proc.stdout.strip() or "unknown error"
+        if argv[0] == AEROSPACE and "Can't connect to AeroSpace server" in detail:
+            fail("AeroSpace isn't running. Start it, or switch to the extras, then try again.")
         fail(f"Command failed: {' '.join(argv)}\n{detail}")
     return proc
 

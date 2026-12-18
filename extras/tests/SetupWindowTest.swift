@@ -18,8 +18,15 @@ let setupSize = NSSize(width: 780, height: 580)
 NSApplication.shared.setActivationPolicy(.prohibited)
 NSApp.appearance = NSAppearance(named: .aqua)
 
-// 1. A fresh install has not been set up, so the app opens setup first.
+// 1. A fresh install has not been set up, so the app opens setup first, and
+// keeps doing so if setup is closed (or the app quit) before the last step.
 check(!Setup.isDone, "a fresh install has not been set up")
+let closedEarly = SetupWindowController()
+var reportedClosed: Bool?
+closedEarly.onClose = { reportedClosed = $0 }
+closedEarly.window?.close()
+check(reportedClosed == false, "the window closed, unfinished: \(String(describing: reportedClosed))")
+check(!Setup.isDone, "closing setup before the last step leaves it to open again")
 let setup = Setup()
 let settings = setup.settings
 setup.load()
@@ -41,7 +48,35 @@ setup.step = .finish
 setup.next()
 check(setup.step == .finish, "nothing after the last step")
 
-// 3. Choices.
+// 3. In a window that stays open, the gap numbers follow their steppers.
+// (Every render() below builds a fresh window, which hides a row that never redraws.)
+setup.step = .preferences
+let live = NSHostingView(rootView: SetupView(setup: setup).frame(width: setupSize.width, height: setupSize.height))
+let liveWindow = NSWindow(contentRect: NSRect(origin: .zero, size: setupSize), styleMask: [.borderless], backing: .buffered, defer: false)
+liveWindow.contentView = live
+func settle() {
+    for _ in 0..<4 {
+        live.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+}
+func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+settle()
+let gapFields = descendants(live).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+let gapSteppers = descendants(live).compactMap { $0 as? NSStepper }
+check(gapFields.count == 2 && gapSteppers.count == 2, "a number and a stepper per gap row: \(gapFields.count) and \(gapSteppers.count)")
+for (row, keys) in [Setup.windowGapKeys, Setup.edgeGapKeys].enumerated() where row < min(gapFields.count, gapSteppers.count) {
+    let before = setup.gap(keys)
+    check(gapFields[row].stringValue == "\(before)", "gap row \(row + 1) starts at the shared value \(before): \(gapFields[row].stringValue)")
+    gapSteppers[row].integerValue = before + 1
+    gapSteppers[row].sendAction(gapSteppers[row].action, to: gapSteppers[row].target)
+    settle()
+    check(setup.gap(keys) == before + 1, "gap row \(row + 1)'s stepper changes the gap")
+    check(gapFields[row].stringValue == "\(before + 1)", "gap row \(row + 1) shows \(before + 1) after a click: \(gapFields[row].stringValue)")
+}
+liveWindow.close()
+
+// 4. Choices.
 settings.moveMonitor("Desk Monitor", by: -1)
 render(SetupView(setup: { setup.step = .monitors; return setup }()), "setup-2-Monitors-reordered", size: setupSize)
 setup.setGap(Setup.windowGapKeys, 10)
@@ -54,7 +89,7 @@ check(highlights.count == 9, "every shortcut family from the shared config: \(hi
 check(highlights.last?.contains("S for Settings") == true, "service mode mentions Settings")
 check(settings.hasChanges && !Setup.isDone, "nothing saved before the last step")
 
-// 4. Finish by switching to the extras.
+// 5. Finish by switching to the extras.
 setup.step = .finish
 render(SetupView(setup: setup), "setup-6-Start-ready", size: setupSize)
 setup.finish(switching: true)
@@ -74,7 +109,7 @@ check(config.contains("inner.horizontal = 10  # from settings.json"), "gaps in t
 check(config.contains("1 = ['Desk Monitor', 'main']"), "monitor order in the rendered config")
 render(SetupView(setup: setup), "setup-7-Done", size: setupSize)
 
-// 5. Settings can switch back, and says which config runs.
+// 6. Settings can switch back, and says which config runs.
 render(SettingsView(model: settings), "settings-6-active")
 settings.switchSetup(on: false)
 check(wait { !settings.isBusy }, "switches back")
@@ -83,7 +118,7 @@ check(switches() == ["on", "off"], "switched back once: \(switches())")
 check(!settings.active && settings.aerospaceRunning, "AeroSpace runs its own config again")
 render(SettingsView(model: settings), "settings-7-switched-back")
 
-// 6. Switching with unsaved changes saves them first.
+// 7. Switching with unsaved changes saves them first.
 settings.set("accordion-padding", .integer(44))
 settings.switchSetup(on: true)
 check(wait { !settings.isBusy && switches().count == 3 }, "switches again")

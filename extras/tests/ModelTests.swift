@@ -78,6 +78,19 @@ do {
     check(m.monitorOrder.filter { $0 == "Office" }.count == 1, "no duplicates")
 }
 
+// Without AeroSpace running, as during setup, macOS says which screens are connected.
+do {
+    SettingsModel.screenNames = { ["Built-in Retina Display", "Desk"] }
+    let m = SettingsModel()
+    let show: [String: Any] = ["settings": ["monitor_order": ["Desk", "Away"]], "connected_monitors": [], "aerospace_running": false]
+    try! m.apply(show: try! JSONSerialization.data(withJSONObject: show))
+    check(m.connected == ["Built-in Retina Display", "Desk"], "screens from macOS: \(m.connected)")
+    check(m.workspaces(for: "Desk") == "1, 3, 5, \u{2026}", "Desk is first in the order: \(m.workspaces(for: "Desk") ?? "nil")")
+    check(m.workspaces(for: "Built-in Retina Display") == "2, 4, 6, \u{2026}", "the laptop screen counts as connected")
+    check(m.workspaces(for: "Away") == nil, "a monitor macOS does not have is still not connected")
+    check(model(connected: ["Left"]).connected == ["Left"], "while AeroSpace runs, its own list is used")
+}
+
 // Key bindings.
 do {
     let m = model()

@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The setup window. Opens by itself the first time the app does; after that,
-/// from the app menu or aerospace-extras://setup.
+/// The setup window. Opens by itself whenever the app does until it is finished;
+/// after that, from the app menu or aerospace-extras://setup.
 final class SetupWindowController: NSWindowController, NSWindowDelegate {
     let setup = Setup()
     /// Called as the window closes, with whether setup was finished.
@@ -32,8 +32,8 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        // Closing early counts as done too: setup only opens by itself once.
-        Setup.markDone()
+        // Only the last step marks setup done (Setup.finish): closing or quitting
+        // halfway leaves it to open again the next time the app does.
         onClose?(setup.finished)
     }
 
